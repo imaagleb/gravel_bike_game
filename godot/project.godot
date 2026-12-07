@@ -1,0 +1,20 @@
+; Engine configuration file.
+; cycle_app - indoor cycling trainer game (Godot 4.x)
+
+config_version=5
+
+[application]
+
+config/name="cycle_app"
+config/description="Indoor cycling trainer game (ESP32 handlebar controller + Magene T110)."
+run/main_scene="res://scenes/main.tscn"
+config/features=PackedStringArray("4.4", "Forward Plus")
+
+[display]
+
+window/size/viewport_width=1280
+window/size/viewport_height=720
+
+[physics]
+
+common/physics_ticks_per_second=60
