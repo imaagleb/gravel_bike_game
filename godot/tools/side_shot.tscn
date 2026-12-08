@@ -1,0 +1,6 @@
+[gd_scene format=3 uid="uid://cside00001"]
+
+[ext_resource type="Script" path="res://tools/side_shot.gd" id="1_side"]
+
+[node name="SideShot" type="Node"]
+script = ExtResource("1_side")

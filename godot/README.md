@@ -27,7 +27,9 @@ Everything (world, terrain, bike, camera, HUD) is built in code, so the
 ## What it does
 
 - `scripts/terrain.gd` — 3000 m road with rolling hills (the gradient the trainer
-  feels) plus alternating asphalt / gravel / grass sections and scattered trees.
+  feels) plus alternating asphalt / gravel / grass sections, and a roadside forest
+  with 27 tree species (summer foliage from the gravel-rally pack), a dense grass
+  field, plus rocks, mushrooms and fallen logs.
 - `scripts/bike.gd` — the player (CharacterBody3D): auto-rolls forward, steers
   sideways, hops on jump.
 - `scripts/game.gd` — world/light/fog, chase camera, a power model (hills slow

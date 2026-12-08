@@ -1,0 +1,6 @@
+/bridge/build/
+/bridge/dist/
+/*.log
+/_*.txt
+/_side.png
+*.import*.tmp

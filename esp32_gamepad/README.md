@@ -9,20 +9,50 @@ no drivers, no Python.
 MPU6050 --(I2C)--> ESP32-S3 --(BLE HID)--> Windows --> Godot
 ```
 
-## Wiring (default — confirm for your DevKit!)
+## Wiring (verified on this board by `src/diag.cpp`)
 
-| MPU6050 | ESP32-S3 | Notes                          |
-|---------|----------|--------------------------------|
-| VCC     | 3V3      | 3.3 V only                     |
-| GND     | GND      | common ground                  |
-| SDA     | GPIO 8   | change `PIN_I2C_SDA` if needed |
-| SCL     | GPIO 9   | change `PIN_I2C_SCL` if needed |
-| —       | GPIO 0   | BOOT button, active LOW (jump) |
+| MPU6050 (clone) | ESP32-S3 | Notes                                          |
+|-----------------|----------|------------------------------------------------|
+| VCC             | 3V3      | 3.3 V only                                     |
+| GND             | GND      | common ground                                  |
+| SDA             | GPIO 36  | auto-detected at boot                          |
+| SCL             | GPIO 37  | auto-detected at boot                          |
+| AD0             | GND      | → I2C address 0x68                             |
+| INT             | GPIO 45  | not used (polled mode)                         |
+| XCL/XDA         | —        | aux I2C for a compass — leave unconnected      |
+| —               | GPIO 0   | BOOT button, active LOW (jump)                 |
 
-> **Important:** `GPIO 8 / GPIO 9` are the default I2C pins on a plain
-> `ESP32-S3-DevKitC-1`. Other S3 boards (DevKitM-1, custom PCBs, S3-Zero, …) may
-> use different pins and/or have an external pull-up. Tell me your exact board
-> model and I'll adjust `PIN_I2C_SDA` / `PIN_I2C_SCL` in `src/main.cpp`.
+| INMP441 mic | ESP32-S3 | Notes                                              |
+|-------------|----------|----------------------------------------------------|
+| VDD         | 3V3      | 3.3 V only                                         |
+| GND         | GND      | common ground                                      |
+| SD          | GPIO 19  | ⚠ native USB D− — see warning below                |
+| SCK         | GPIO 20  | ⚠ native USB D+ — I2S bit clock (BCLK)             |
+| WS          | GPIO 21  | I2S word clock (LRCLK)                             |
+| L/R         | GPIO 47  | channel select (measured: data lands on LEFT)      |
+
+> ### ⚠ GPIO 19/20 conflict
+> On the ESP32-S3 these two pins **are** the native USB connector (D−/D+).
+> They work as I2S only because the native USB stack is **disabled** — there is
+> deliberately no `-DARDUINO_USB_CDC_ON_BOOT=1` in `platformio.ini`, and the
+> serial log goes out over UART0 (CH343 → `COM6`).
+> **Do not** re-enable native USB and **do not** flash through the board's
+> USB-C socket while the mic is wired to 19/20 — use the UART port.
+
+> The firmware picks the active mic channel automatically by measuring the
+> energy of both channels at boot, so it keeps working even though this
+> module reports the opposite of what the L/R wire suggests.
+
+> **This module is an MPU6050 clone.** It answers on `0x68` but reports
+> `WHO_AM_I = 0x74` instead of `0x68`, so the Adafruit driver rejects it.
+> The firmware therefore talks to the chip directly through `Wire`
+> (register-compatible), and the boot check accepts the chip when it ACKs and
+> returns live accelerometer samples instead of checking `WHO_AM_I`.
+
+> At startup the firmware probes 26 candidate SDA/SCL pin pairs (this pair
+> first, both wire orders) and uses the first one where a chip ACKs on
+> `0x68/0x69` and returns changing samples. The detected wiring is printed on
+> the serial log, so you don't need to guess constants.
 
 Any button between **GPIO 0** and **GND** works as "jump" (the on-board BOOT
 button already does this).
@@ -35,9 +65,11 @@ button already does this).
 3. Use the PlatformIO buttons, or from a terminal in this folder:
 
 ```bash
-pio run                 # compile
-pio run -t upload       # flash
-pio device monitor      # watch the serial log (115200 baud)
+pio run -e esp32-s3-devkitc-1                 # compile the gamepad
+pio run -e esp32-s3-devkitc-1 -t upload       # flash it
+pio device monitor                            # serial log, 115200 baud
+
+pio run -e diag -t upload                     # hardware diagnostics only
 ```
 
 > If upload fails to start, hold **BOOT**, tap **RESET**, release **BOOT** to enter
@@ -45,9 +77,35 @@ pio device monitor      # watch the serial log (115200 baud)
 
 ## USB serial note
 
-`platformio.ini` sets `-DARDUINO_USB_CDC_ON_BOOT=1`, so `Serial` goes to the
-**native USB-C** port (single-cable upload + log). Prefer the **UART** port
-(CH340/CP2102)? Delete the two `-DARDUINO_USB_*` flags in `build_flags`.
+The board is wired/flashed through its **UART port** (CH343 → `COM6`), so the
+`-DARDUINO_USB_*` flags are **disabled** in `platformio.ini` and `Serial`
+prints to UART0 (GPIO 43/44).
+
+**Keep them disabled.** The INMP441 sits on GPIO 19/20, which are the native
+USB data lines — enabling native USB would take those pins away from I2S.
+
+> GPIO 43/44 carry the log, so the I2C pin scanner never probes them.
+
+## Hardware check at boot
+
+Every start the firmware prints what it found, e.g.:
+
+```
+[I2C] SDA=GPIO36 SCL=GPIO37 : ACK 0x68  WHO_AM_I=0x74  MPU6050 clone  <-- alive!
+[MIC] I2S0 up: BCLK=GPIO20 LRCLK=GPIO21 DIN=GPIO19 @ 16000 Hz
+[MIC] channel energy L=83725993 R=2526424 over 1024 frames -> using LEFT
+[MIC] LEFT stats: mean=12974  min=-426935  max=270336  (full scale +/-8388607)
+```
+
+and then once a second a live line with the microphone peak level:
+
+```
+[MPU] tilt= -25.86 deg  filt= -0.03 deg  steer=     0  jump=0  mic=  3%
+```
+
+`mic=` is the peak amplitude in % of full scale — clap or speak near the mic
+and it should jump. `mean` near 0 with a symmetric min/max confirms the data
+is real AC audio rather than a stuck line.
 
 ## Pair with Windows
 
@@ -70,7 +128,9 @@ pio device monitor      # watch the serial log (115200 baud)
 | `REPORT_PERIOD`  | BLE report interval in ms (default 20 → 50 Hz)      |
 | `FILTER_ALPHA`   | Low-pass smoothing (bigger = snappier)              |
 | `INVERT_STEER`   | Flip steering direction if it turns mirrored        |
-| `PIN_I2C_SDA/SCL`, `PIN_BUTTON` | Pin map                          |
+| `DEBUG_MPU`      | Print the live tilt/mic line every second           |
+| `MIC_SAMPLE_RATE`| Mic sample rate (default 16000 Hz)                  |
+| `CANDIDATE_PINS`, `PIN_BUTTON`, `PIN_MIC_*` | Pin map (I2C SDA/SCL auto-detected) |
 
 The neutral angle is measured automatically on every boot — **keep the bars
 straight** during the first second after power-on.
@@ -78,11 +138,11 @@ straight** during the first second after power-on.
 ## Library versions
 
 - `ESP32-BLE-Gamepad` 0.8.0 (lemmingDev) — *Generic HID* mode
-- `Adafruit MPU6050` 2.2.9
 - Pulls in `NimBLE-Arduino` 2.6.x automatically
 
-> Note: this library version uses `press()` / `release()` for buttons (there is
-> **no** `setButton()`), and auto-report is disabled so we control the timing.
+> No sensor libraries are used: the MPU6050 clone is read through `Wire` and
+> the INMP441 through the ESP-IDF legacy `driver/i2s.h` driver. The Adafruit
+> MPU6050 library is not an option here because it rejects `WHO_AM_I != 0x68`.
 
 ## What's next
 
