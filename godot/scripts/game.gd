@@ -1,23 +1,23 @@
-﻿extends Node3D
+extends Node3D
 
-# Root game controller. Builds the world, drives the bike with a simple power
-# model (so hills feel hard and flats feel fast) and streams gradient / speed /
-# surface to the Python bridge over UDP.
+# Build the world, select trainer or manual speed and send road data over UDP.
 
 const BikeScript := preload("res://scripts/bike.gd")
 const TerrainScript := preload("res://scripts/terrain.gd")
+const Birds := preload("res://scripts/birds.gd")
+var _birds := Birds.new()
+const RideMap := preload("res://scripts/ride_map.gd")
 const HudScript := preload("res://scripts/hud.gd")
 
 const UDP_HOST := "127.0.0.1"
 const UDP_PORT := 5005
 const SEND_INTERVAL := 0.2       # 5 Hz -> gentle on the trainer's BLE link
 
-const RIDER_MASS := 90.0         # rider + bike (kg)
-const RIDER_POWER := 230.0       # simulated pedalling power (W)
 const MAX_SPEED := 18.0          # m/s
-const MIN_SPEED := 1.5           # m/s
+const ACCELERATION := 4.2        # m/s² at full stick deflection
+const BRAKING := 8.5
 
-const SURFACE_NAMES := ["Asphalt", "Gravel", "Grass"]
+const SURFACE_NAMES := ["Асфальт", "Гравий", "Трава", "Песок"]
 const CAMERA_CLEARANCE := 0.8    # keep the camera this far above the terrain (m)
 
 # Procedural blue sky: gradient + drifting noise clouds + a sun. Godot does not
@@ -28,19 +28,15 @@ shader_type sky;
 
 uniform sampler2D cloud_noise : repeat_enable, filter_linear_mipmap;
 uniform vec3 top_color : source_color = vec3(0.06, 0.48, 0.83);
-uniform vec3 horizon_color : source_color = vec3(0.80, 0.90, 0.99);
+uniform vec3 horizon_color : source_color = vec3(.58, .77, .87);
 uniform vec3 cloud_color : source_color = vec3(1.0, 1.0, 1.0);
 uniform vec3 cloud_shadow_color : source_color = vec3(0.66, 0.72, 0.83);
 uniform float cloud_scale : hint_range(0.05, 1.0) = 0.35;
-uniform float cloud_speed : hint_range(0.0, 0.05) = 0.006;
+uniform float cloud_speed : hint_range(0.0, 0.05) = 0.0025;
 uniform float cloud_coverage : hint_range(0.0, 1.0) = 0.46;
 uniform float cloud_softness : hint_range(0.01, 1.0) = 0.25;
 uniform float sun_disc_size : hint_range(0.0, 0.1) = 0.02;
 uniform float sun_glow : hint_range(0.0, 2.0) = 0.8;
-
-float ridge(float x) {
-	return abs(fract(x) * 2.0 - 1.0);
-}
 
 void sky() {
 	// Sky gradient: bright near the horizon, deep blue at the zenith.
@@ -51,12 +47,13 @@ void sky() {
 	// Project the view direction onto a cloud plane and scroll slowly.
 	// textureLod keeps the noise crisp (no automatic mip blur).
 	vec2 uv = EYEDIR.xz / max(up, 0.12);
-	uv = uv * cloud_scale + vec2(TIME * cloud_speed, TIME * cloud_speed * 0.6);
+	vec2 wind = vec2(1.0, 0.38) * TIME * cloud_speed;
+	uv = uv * cloud_scale + wind;
 
 	// Layered noise -> puffy cloud shapes.
 	float n = textureLod(cloud_noise, uv * 0.5, 0.0).r * 0.55
-		+ textureLod(cloud_noise, uv, 0.0).r * 0.30
-		+ textureLod(cloud_noise, uv * 2.1, 0.0).r * 0.15;
+		+ textureLod(cloud_noise, uv + wind * 0.14, 0.0).r * 0.30
+		+ textureLod(cloud_noise, uv * 2.1 + wind * 0.55, 0.0).r * 0.15;
 
 	float clouds = smoothstep(cloud_coverage, cloud_coverage + .045, n);
 	clouds *= smoothstep(.13, .32, up);   // only fade right at the horizon
@@ -73,16 +70,6 @@ void sky() {
 	float occl = mix(1.0, 0.30, clouds);                    // clouds dim the sun
 
 	COLOR = mix(base, cloud_col, clouds) + (disc + glow) * sun_tint * occl;
-
-	// Angular ridges wrap seamlessly around the horizon.
-	float az = atan(EYEDIR.x, EYEDIR.z) / 6.2831853;
-	float peak = .072 + .088 * ridge(az * 4. + .09) + .16 * ridge(az * 11. + .18) + .048 * ridge(az * 37.);
-	float snow = .227 + .054 * ridge(az * 29. + .4);
-	vec3 rock = mix(vec3(.30,.54,.67), vec3(.44,.67,.78), step(.5, fract(az * 11. + .18)));
-	vec3 summit = mix(rock, vec3(.88,.96,1.), smoothstep(snow, snow+.003, up));
-	COLOR = mix(summit, COLOR, smoothstep(peak, peak+.003, up));
-	float foothill = .057 + .088 * ridge(az * 8.) + .03 * ridge(az * 24. + .45);
-	COLOR = mix(vec3(.32,.55,.63), COLOR, smoothstep(foothill, foothill+.003, up));
 }
 """
 
@@ -92,54 +79,99 @@ var terrain
 var bike
 var cam: Camera3D
 var hud
+var audio: AudioManager
 var _trainer_ride := false
 var udp := PacketPeerUDP.new()
 var _send_timer := 0.0
+var _just_jumped := false
 
 # --- Orbit camera state ----------------------------------------------------
+const VIEWS := ["Сзади", "Вблизи", "От руля", "Сбоку", "Сверху"]
+const DISTANCES := [6.3, 3.65, 0., 4.7, 11.]
+const PITCHES := [.35, .48, 0., .35, 1.18]
+const COCKPIT := 2
+var _view := 0
+var _trick_camera := false
+var _camera_heading := 0.
+var _resume: Button
 var _cam_yaw := 0.0        # horizontal angle around the bike
 var _cam_pitch := 0.35     # vertical angle (positive = looking from above)
 
 # --- Pause state -----------------------------------------------------------
 var _paused := false
 var _pause_menu: CanvasLayer
+var _pause_buttons: CenterContainer
+var _map_panel: Control
+var _map_button: Button
+var _map: RideMap
+var _mini: RideMap
+var open_map_on_start := false
+var _route_button: Button
+var _pause_title: Label
+var _finish_pending := false
 
 
 func _ready() -> void:
 	_setup_input_map()
 	_setup_world()
 
+	audio = AudioManager.new()
+	add_child(audio)
+
 	terrain = TerrainScript.new()
+	audio.terrain = terrain
 	add_child(terrain)
 
 	bike = BikeScript.new()
 	bike.position = Vector3(0, terrain.height_at(0.0, 0.0) + 2.0, 0.0)
 	# Передаём байку функцию высоты рельефа (страховка от проваливания)
-	bike.ground_height = func(x: float, z: float) -> float: return terrain.height_at(x, z)
+	bike.ground_height = terrain.riding_height
+	bike.route = terrain.coast
+	bike.ramp_launch = terrain.jump_speed
+	bike.shore_limit = terrain.limit_to_shore
 	add_child(bike)
+	bike.jumped.connect(func(): _just_jumped = true)
 	terrain.update_chunks(bike.global_position)
 
+	add_child(_birds)
+	_birds.advance(0., bike.global_position, bike.forward_dir(), terrain)
 	_setup_camera()
 
 	hud = HudScript.new()
+	_map = RideMap.new()
+	_mini = RideMap.new()
 	add_child(hud)
+	bike.trick_landed.connect(hud.show_trick)
+	hud.add_child(_mini)
+	_mini.setup(terrain, bike, false)
 
 	_setup_pause_menu()
+	_select_view(0)
 
 	_setup_udp()
 	_trainer_ride = Trainer.active
+	bike.manual_drive = not _trainer_ride
+	bike.speed = 0.
 	if _trainer_ride:
 		bike.speed = Trainer.speed_mps()
-		bike.cadence = Trainer.rpm
+		bike.cadence = Trainer.pedal_rpm()
+	if open_map_on_start:
+		_toggle_pause()
+		_show_map(true)
 
 
 func _process(delta: float) -> void:
 	if _paused:
 		return
-	_update_speed(delta)
 	_update_udp(delta)
 	_check_reset()
 	terrain.update_chunks(bike.global_position)
+	_birds.advance(delta, bike.global_position, bike.forward_dir(), terrain)
+	var alpine_view := smoothstep(850.,1230.,bike.global_position.x)
+	_ride_env.fog_depth_end = lerpf(102.,245.,alpine_view)
+	hud.update_meter(bike)
+	audio.update(delta, bike.global_position, bike.speed, bike.airborne, _just_jumped)
+	_just_jumped = false
 
 
 func _physics_process(delta: float) -> void:
@@ -149,17 +181,63 @@ func _physics_process(delta: float) -> void:
 	# longer trembles when the bike is viewed from the side.
 	if _paused:
 		return
+	if _finish_pending and not terrain.coast.active:
+		_finish_pending = false
+		_toggle_pause()
+		_pause_title.text = "Финиш · 30 мин · %.2f км" % (terrain.coast.distance / 1000.)
+		_pause_title.add_theme_font_size_override("font_size", 25)
+		_resume.text = "Свободный заезд"
+		return
+	_update_speed(delta)
 	_update_camera(delta)
 
 
 # --- Input (created at runtime so the project loads without editor setup) ----
 func _setup_input_map() -> void:
-	_add_joy_motion("steer_left", JOY_AXIS_LEFT_X, -1.0)
-	_add_joy_motion("steer_right", JOY_AXIS_LEFT_X, 1.0)
-	_add_joy_button("jump", JOY_BUTTON_A)
+	_add_joy_button("ui_accept", JOY_BUTTON_A)
+	_add_joy_button("ui_cancel", JOY_BUTTON_B)
+	_add_joy_button("ui_up", JOY_BUTTON_DPAD_UP)
+	_add_joy_button("ui_down", JOY_BUTTON_DPAD_DOWN)
+	_add_joy_button("ui_left", JOY_BUTTON_DPAD_LEFT)
+	_add_joy_button("ui_right", JOY_BUTTON_DPAD_RIGHT)
+	_add_joy_motion("steer_left", JOY_AXIS_RIGHT_X, -1.0)
+	_add_joy_motion("steer_right", JOY_AXIS_RIGHT_X, 1.0)
+	_add_joy_motion("stick_forward", JOY_AXIS_LEFT_Y, -1.0)
+	_add_joy_motion("stick_back", JOY_AXIS_LEFT_Y, 1.0)
+	_add_joy_button("balance_mode", JOY_BUTTON_LEFT_SHOULDER)
+	_add_key("accelerate", KEY_UP)
+	_add_key("brake", KEY_DOWN)
+	_add_joy_motion("map_left", JOY_AXIS_LEFT_X, -1.)
+	_add_joy_motion("map_right", JOY_AXIS_LEFT_X, 1.)
+	_add_joy_motion("map_up", JOY_AXIS_LEFT_Y, -1.)
+	_add_joy_motion("map_down", JOY_AXIS_LEFT_Y, 1.)
+	_add_key("lean_forward", KEY_W)
+	_add_key("lean_back", KEY_S)
+	_add_joy_button("jump", JOY_BUTTON_X)
+	_add_joy_button("next_camera", JOY_BUTTON_Y)
+	_add_joy_button("pause_ride", JOY_BUTTON_START)
+	_add_key("next_camera", KEY_C)
+	_add_key("pause_ride", KEY_ESCAPE)
+	for i in VIEWS.size():
+		_add_key("camera_%d" % i, KEY_1 + i)
+	_update_controllers()
+	Input.joy_connection_changed.connect(_update_controllers)
 	_add_key("steer_left", KEY_A)
 	_add_key("steer_right", KEY_D)
 	_add_key("jump", KEY_SPACE)
+
+
+func _update_controllers(_id := -1, _connected := false) -> void:
+	# Keep the handlebar's X axis and BOOT button separate from Xbox inputs.
+	for action in ["steer_left", "steer_right", "jump"]:
+		for event in InputMap.action_get_events(action):
+			if event.device >= 0 and (event is InputEventJoypadMotion or event is InputEventJoypadButton):
+				InputMap.action_erase_event(action, event)
+	for id in Input.get_connected_joypads():
+		if Input.get_joy_name(id).containsn("Cycle Bike Controller"):
+			_add_joy_motion("steer_left", JOY_AXIS_LEFT_X, -1.0, id)
+			_add_joy_motion("steer_right", JOY_AXIS_LEFT_X, 1.0, id)
+			_add_joy_button("jump", JOY_BUTTON_A, id)
 
 
 func _ensure_action(name: String) -> void:
@@ -167,31 +245,39 @@ func _ensure_action(name: String) -> void:
 		InputMap.add_action(name, 0.2)
 
 
-func _add_joy_motion(name: String, axis: int, value: float) -> void:
+func _add_joy_motion(name: String, axis: int, value: float, device := -1) -> void:
 	_ensure_action(name)
 	var e := InputEventJoypadMotion.new()
+	e.device = device
 	e.axis = axis
 	e.axis_value = value
-	InputMap.action_add_event(name, e)
+	if not InputMap.action_has_event(name, e):
+		InputMap.action_add_event(name, e)
 
 
-func _add_joy_button(name: String, button: int) -> void:
+func _add_joy_button(name: String, button: int, device := -1) -> void:
 	_ensure_action(name)
 	var e := InputEventJoypadButton.new()
+	e.device = device
 	e.button_index = button
-	InputMap.action_add_event(name, e)
+	if not InputMap.action_has_event(name, e):
+		InputMap.action_add_event(name, e)
 
 
 func _add_key(name: String, keycode: int) -> void:
 	_ensure_action(name)
 	var e := InputEventKey.new()
 	e.physical_keycode = keycode
-	InputMap.action_add_event(name, e)
+	if not InputMap.action_has_event(name, e):
+		InputMap.action_add_event(name, e)
 
 
 # --- World ------------------------------------------------------------------
+var _ride_env: Environment
+
 func _setup_world() -> void:
 	var env := Environment.new()
+	_ride_env = env
 	env.background_mode = Environment.BG_SKY
 	var sky := Sky.new()
 	sky.sky_material = _make_cloud_sky()
@@ -257,15 +343,34 @@ func _setup_camera() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventMouseMotion:
-		if _paused:
-			return
+	if _paused and _map_panel.visible:
+		if event.is_action_pressed("pause_ride") or event.is_action_pressed("ui_cancel"):
+			_show_map(false)
+		elif event.is_action_pressed("ui_accept"):
+			_toggle_route()
+		elif event is InputEventJoypadButton and event.pressed:
+			match event.button_index:
+				JOY_BUTTON_LEFT_SHOULDER: _map.change_zoom(-1)
+				JOY_BUTTON_RIGHT_SHOULDER: _map.change_zoom(1)
+				JOY_BUTTON_X: _map.focus_player()
+				JOY_BUTTON_Y: _map.overview()
+		return
+	if event.is_action_pressed("pause_ride"):
+		_toggle_pause()
+		return
+	if _paused:
+		return
+	if event.is_action_pressed("next_camera"):
+		_select_view((_view + 1) % VIEWS.size())
+	elif event is InputEventKey and event.pressed and not event.echo:
+		for i in VIEWS.size():
+			if event.is_action_pressed("camera_%d" % i):
+				_select_view(i)
+	elif event is InputEventMouseMotion and _view != COCKPIT:
 		# X (горизонталь) инвертирована по запросу; Y (вертикаль) — как есть.
 		_cam_yaw -= event.relative.x * 0.004
 		_cam_pitch += event.relative.y * 0.004
 		_cam_pitch = clampf(_cam_pitch, -0.2, 1.3)
-	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
-		_toggle_pause()
 
 
 func _setup_udp() -> void:
@@ -288,6 +393,7 @@ func _setup_pause_menu() -> void:
 	_pause_menu.add_child(dim)
 
 	var center := CenterContainer.new()
+	_pause_buttons = center
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_pause_menu.add_child(center)
 
@@ -296,14 +402,21 @@ func _setup_pause_menu() -> void:
 	center.add_child(box)
 
 	var title := Label.new()
+	_pause_title = title
 	title.text = "Пауза"
 	title.add_theme_font_size_override("font_size", 52)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(title)
 
-	var resume := _pause_button("Продолжить")
-	resume.pressed.connect(_toggle_pause)
-	box.add_child(resume)
+	_resume = _pause_button("Продолжить")
+	_resume.pressed.connect(_toggle_pause)
+	box.add_child(_resume)
+
+	_map_button = _pause_button("Карта острова")
+	_map_button.pressed.connect(_show_map.bind(true))
+	box.add_child(_map_button)
+
+	_add_speed_setting(box)
 
 	var to_menu := _pause_button("В главное меню")
 	to_menu.pressed.connect(_quit_to_menu)
@@ -312,6 +425,140 @@ func _setup_pause_menu() -> void:
 	var quit_btn := _pause_button("Выйти из игры")
 	quit_btn.pressed.connect(_quit_game)
 	box.add_child(quit_btn)
+	var fit_pause := func() -> void:
+		var compact := get_viewport().get_visible_rect().size.y < 460.
+		title.add_theme_font_size_override("font_size", 30 if compact else 52)
+		box.add_theme_constant_override("separation", 6 if compact else 14)
+		for button in [_resume, _map_button, to_menu, quit_btn]:
+			button.custom_minimum_size.y = 40 if compact else 54
+	get_viewport().size_changed.connect(fit_pause)
+	fit_pause.call()
+	_setup_map()
+
+
+func _add_speed_setting(box: VBoxContainer) -> void:
+	var group := VBoxContainer.new()
+	box.add_child(group)
+	var heading := Label.new()
+	heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	heading.add_theme_color_override("font_color", Color("d3ff52"))
+	heading.add_theme_font_size_override("font_size", 18)
+	group.add_child(heading)
+	var slider := HSlider.new()
+	slider.name = "TrainerSpeed"
+	slider.min_value = Trainer.MIN_FACTOR
+	slider.max_value = Trainer.MAX_FACTOR
+	slider.step = .1
+	slider.value = Trainer.speed_factor
+	slider.custom_minimum_size.y = 28
+	slider.tick_count = 5
+	slider.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	group.add_child(slider)
+	var example := Label.new()
+	example.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	example.add_theme_font_size_override("font_size", 15)
+	group.add_child(example)
+	var update_label := func(factor: float) -> void:
+		heading.text = "Скорость от T110   ×%.1f" % factor
+		example.text = "20 км/ч на станке  →  %.0f км/ч в игре" % (20. * factor)
+	update_label.call(slider.value)
+	slider.value_changed.connect(func(value: float) -> void:
+		Trainer.speed_factor = value
+		update_label.call(value)
+		if Trainer.save_factor() != OK:
+			example.text = "Настройка действует до выхода из игры"
+	)
+
+
+func _setup_map() -> void:
+	_map_panel = ColorRect.new()
+	_map_panel.color = Color("09232c")
+	_pause_menu.add_child(_map_panel)
+	_map_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_map_panel.hide()
+	var layout := VBoxContainer.new()
+	_map_panel.add_child(layout)
+	layout.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 12)
+	layout.add_theme_constant_override("separation", 8)
+	var toolbar := HBoxContainer.new()
+	layout.add_child(toolbar)
+	var title := Label.new()
+	title.text = "Остров  ·  4 км"
+	title.add_theme_font_size_override("font_size", 20)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	toolbar.add_child(title)
+	_map_action(toolbar, "Весь остров", _map.overview)
+	_map_action(toolbar, "К себе", _map.focus_player)
+	_map_action(toolbar, "−", _map.change_zoom.bind(-1))
+	_map_action(toolbar, "+", _map.change_zoom.bind(1))
+	_map_action(toolbar, "Назад", _show_map.bind(false))
+	var frame := AspectRatioContainer.new()
+	frame.ratio = 1.48
+	frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	layout.add_child(frame)
+	frame.add_child(_map)
+	_map.setup(terrain, bike, true)
+	_map.trace = _mini.trace
+	_route_button = Button.new()
+	_route_button.focus_mode = Control.FOCUS_NONE
+	_route_button.custom_minimum_size.y = 42
+	_route_button.add_theme_color_override("font_color", Color("d3ff52"))
+	_route_button.pressed.connect(_toggle_route)
+	layout.add_child(_route_button)
+	var legend := RichTextLabel.new()
+	legend.bbcode_enabled = true
+	legend.fit_content = true
+	legend.scroll_active = false
+	legend.text = "[center][color=#d3ff52]▲ Вы[/color]      ● Старт      [color=#ffb649]▲ Трамплин при увеличении[/color]      [color=#55e4cb]━ Путь[/color][/center]"
+	layout.add_child(legend)
+	var help := Label.new()
+	help.text = "Мышь или стик — сдвиг    ·    Колесо / LB / RB — масштаб    ·    X — к себе    ·    Y — остров    ·    B / Esc — назад"
+	help.add_theme_font_size_override("font_size", 13)
+	help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	help.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	layout.add_child(help)
+
+
+func _map_action(toolbar: Control, title: String, action: Callable) -> void:
+	var btn := Button.new()
+	btn.text = title
+	btn.custom_minimum_size = Vector2(44, 38)
+	btn.focus_mode = Control.FOCUS_NONE
+	btn.pressed.connect(action)
+	toolbar.add_child(btn)
+
+
+func _show_map(open: bool) -> void:
+	_pause_buttons.visible = not open
+	_map_panel.visible = open
+	if open:
+		_route_button.text = "Завершить маршрут · " + terrain.coast.progress_text() if terrain.coast.active else "▶ Вдоль моря  ·  30 мин  ·  Уклон до 1,2%  ·  Авторуль  ·  A / Enter"
+		_map.overview()
+	else:
+		_map_button.grab_focus()
+
+
+func _toggle_route() -> void:
+	if terrain.coast.active:
+		terrain.coast.active = false
+		_finish_pending = false
+	else:
+		terrain.coast.start()
+		_finish_pending = true
+		_mini.trace.clear()
+		bike.reset_balance()
+		bike.at_shore = false
+		bike.airborne = false
+		bike.velocity = Vector3.ZERO
+		bike.speed = 0.
+		bike.rotation = Vector3.ZERO
+		bike.follow_route(1.)
+		bike.reset_physics_interpolation()
+		terrain.update_chunks(bike.global_position)
+		_select_view(_view)
+	_mini.queue_redraw()
+	_show_map(false)
+	_toggle_pause()
 
 
 func _pause_button(text: String) -> Button:
@@ -325,14 +572,18 @@ func _pause_button(text: String) -> Button:
 
 func _toggle_pause() -> void:
 	_paused = not _paused
+	audio.set_paused(_paused)
 	_pause_menu.visible = _paused
+	hud.visible = not _paused
+	bike.set_physics_process(not _paused)
 	if _paused:
+		_resume.grab_focus()
 		_clear_grade()
-		if bike:
-			bike.speed = 0.0
-			bike.velocity = Vector3.ZERO
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	else:
+		_pause_title.text = "Пауза"
+		_pause_title.add_theme_font_size_override("font_size", 30 if get_viewport().get_visible_rect().size.y < 460. else 52)
+		_resume.text = "Продолжить"
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
@@ -348,9 +599,19 @@ func _quit_game() -> void:
 
 # --- Per-frame logic --------------------------------------------------------
 func _update_speed(delta: float) -> void:
-	if _trainer_ride:
+	var front_only: bool = bike.on_front_wheel()
+	if _trainer_ride and not front_only:
 		bike.speed = Trainer.speed_mps()
-		bike.cadence = Trainer.rpm
+		bike.cadence = Trainer.pedal_rpm()
+		return
+	if bike.airborne:
+		return
+	var drive := Input.get_axis("brake", "accelerate")
+	if not _trainer_ride and (terrain.coast.active or not Input.is_action_pressed("balance_mode")):
+		drive += Input.get_axis("stick_back", "stick_forward")
+	drive = clampf(drive, -1., 0. if front_only else 1.)
+	bike.cadence = 0.
+	if bike.speed <= 0. and drive <= 0.:
 		return
 	var fwd: Vector3 = bike.forward_dir()
 	var x: float = bike.global_position.x
@@ -359,35 +620,76 @@ func _update_speed(delta: float) -> void:
 	var sid: int = terrain.surface_at(x, z)
 	var crr: float = terrain.rolling_resistance(sid)
 
-	# Power balance: P = m * g * (grade + Crr) * v  ->  v = P / (m*g*(grade+Crr))
-	var denom := RIDER_MASS * 9.81 * maxf(0.02, grad + crr)
-	var target := clampf(RIDER_POWER / denom, MIN_SPEED, MAX_SPEED)
-	bike.speed = lerpf(bike.speed, target, clampf(delta * 0.9, 0.0, 1.0))
+	# Stick travel sets the desired speed. Below that speed apply pedal force;
+	# releasing the stick allows freewheeling, pulling back adds braking.
+	var target := MAX_SPEED * maxf(drive, 0.)
+	var effort := clampf((target - bike.speed) * 1.6, 0., ACCELERATION)
+	var resistance: float = .22 + 9.81 * crr + .009 * bike.speed * bike.speed
+	var slope := clampf(9.81 * grad, -3., 3.)
+	var acceleration := effort + BRAKING * minf(drive, 0.) - resistance - slope
+	if front_only:
+		acceleration = minf(acceleration, 0.)
+	bike.speed = clampf(bike.speed + acceleration * delta, 0., MAX_SPEED)
+	if drive > 0. and bike.speed > 0.:
+		bike.cadence = minf(105., bike.speed * 12.)
+
+
+func _select_view(index: int) -> void:
+	_view = index
+	_trick_camera = false
+	_cam_yaw = PI * .5 if index == 3 else 0.
+	_cam_pitch = PITCHES[index]
+	cam.fov = 85. if index == COCKPIT else 64.
+	cam.near = .1 if index == COCKPIT else .05
+	bike._model.set_cockpit(index == COCKPIT)
+	_update_camera(1.)
+	cam.reset_physics_interpolation()
 
 
 func _update_camera(delta: float) -> void:
-	# Chase camera: sits behind the bike and orbits with the mouse.
-	var cam_angle: float = bike.heading + _cam_yaw
-	var dist := 6.3
-	var y := sin(_cam_pitch) * dist
-	var horiz := cos(_cam_pitch) * dist
+	var outside: bool = _view == COCKPIT and bike.trick != BikeScript.Trick.NONE
+	var cut := outside != _trick_camera
+	if cut:
+		_trick_camera = outside
+		bike._model.set_cockpit(not outside)
+		cam.fov = 64. if outside else 85.
+		delta = 1.
+	if _view == COCKPIT and not outside:
+		# Keep the horizon level and the eyes centred over the bar on cross-slopes.
+		cam.global_position = bike._model.to_global(Vector3(0, 1.47, .215))
+		cam.global_position -= bike.global_basis.x * (.09 * sin(-bike.rotation.z))
+		var direction: Vector3 = bike.forward_dir()
+		direction.y = -tan(clampf(bike.rotation.x + .28 + bike.balance_pitch * .45, -.52, .94))
+		cam.look_at(cam.global_position + direction, Vector3.UP)
+		if cut:
+			cam.reset_physics_interpolation()
+		return
+	_camera_heading = lerp_angle(_camera_heading, bike.heading, minf(delta * 10., 1.))
+	var cam_angle: float = _camera_heading + (1.1 if outside else _cam_yaw)
+	var dist: float = DISTANCES[3 if outside else _view]
+	var pitch := .32 if outside else _cam_pitch
+	var y := sin(pitch) * dist
+	var horiz := cos(pitch) * dist
 	# Behind the bike = opposite of its forward direction.
 	var offset := Vector3(-sin(cam_angle) * horiz, y, -cos(cam_angle) * horiz)
 	var desired: Vector3 = bike.global_position + offset
 	# Keep the camera above the ground so tilting the view down can't push it
 	# through the terrain surface.
-	desired.y = maxf(desired.y, terrain.height_at(desired.x, desired.z) + CAMERA_CLEARANCE)
+	desired.y = maxf(desired.y, terrain.riding_height(desired.x, desired.z) + CAMERA_CLEARANCE)
 	cam.global_position = cam.global_position.lerp(desired, clampf(delta * 6.0, 0.0, 1.0))
 	cam.global_position.y = maxf(cam.global_position.y, terrain.height_at(cam.global_position.x, cam.global_position.z) + CAMERA_CLEARANCE)
 	# A steep bank can obscure the rider even when the camera itself is clear.
-	var focus: Vector3 = bike.global_position + Vector3.UP * 1.2
+	var focus: Vector3 = bike.global_position + Vector3.UP * 1.05
+	focus = focus.lerp(bike._model.to_global(Vector3(0, .93, .10)), .55 * absf(bike.balance_pitch))
 	for i in range(1, 8):
 		var t := i / 8.0
 		var point := focus.lerp(cam.global_position, t)
-		var clearance: float = terrain.height_at(point.x, point.z) + .42
+		var clearance: float = terrain.riding_height(point.x, point.z) + .42
 		if point.y < clearance:
 			cam.global_position.y += (clearance - point.y) / t
 	cam.look_at(focus, Vector3.UP)
+	if cut:
+		cam.reset_physics_interpolation()
 
 
 func _exit_tree() -> void:
@@ -420,18 +722,31 @@ func _update_udp(delta: float) -> void:
 	var buf := PackedByteArray()
 	buf.resize(12)
 	buf.encode_float(0, grad_pct)
-	buf.encode_float(4, kmh)
-	buf.encode_u32(8, sid)
+	buf.encode_float(4, Trainer.measured_kmh() if _trainer_ride else kmh)
+	buf.encode_u32(8, terrain.SURFACE_GRASS if sid == terrain.SURFACE_SAND else sid)
 	udp.put_packet(buf)
 
-	var load_status := Trainer.resistance_status() if _trainer_ride else ""
-	hud.refresh(kmh, grad_pct, sid, bike.global_position.y, SURFACE_NAMES, load_status)
+	var load_status := ""
+	if _trainer_ride:
+		load_status = "T110 · %.1f км/ч ×%.1f\n%s" % [Trainer.measured_kmh(), Trainer.speed_factor, Trainer.resistance_status()]
+	if terrain.coast.active:
+		load_status += "\n" + terrain.coast.progress_text()
+		if _trainer_ride and bike.speed <= 0.:
+			load_status += "\nТаймер остановлен · Крутите педали"
+	if not _trainer_ride and bike.speed == 0. and not bike.airborne and not bike.at_shore:
+		load_status += "\nРазгон · Левый стик ↑ или клавиша ↑"
+	if bike.at_shore:
+		load_status += "\nБерег · Поверните к суше или найдите мост"
+	if terrain.near_big_jump(Vector2(x, z)) and bike.trick == BikeScript.Trick.NONE:
+		load_status += "\nБэкфлип · Удерживайте левый стик ↓ / S в воздухе"
+	hud.refresh(kmh, grad_pct, sid, bike.global_position.y - terrain.SEA_LEVEL, SURFACE_NAMES, load_status)
 
 
 func _check_reset() -> void:
 	if bike.global_position.y < -60.0:
 		bike.global_position = Vector3(0, terrain.height_at(0.0, 0.0) + 2.0, 0.0)
 		bike.velocity = Vector3.ZERO
-		bike.speed = 4.0
+		bike.speed = 0.0
 		bike.airborne = false
+		bike.reset_balance()
 		bike.reset_physics_interpolation()

@@ -13,6 +13,7 @@ const VIEWS := [.68, 1.65, 2.56, .12]
 var preview := Preview.new()
 var ui := Control.new()
 var _play: Button
+var _routes: Button
 var _btn_trainer: Button
 var _lbl_trainer: Label
 var _lbl_hint: Label
@@ -20,6 +21,7 @@ var _device := Panel.new()
 var _views := Panel.new()
 var _profile := PackedFloat32Array()
 var _gain := 0.
+var _controls: Label
 var _view := 0
 var _angle: float = VIEWS[0]
 var _target: float = VIEWS[0]
@@ -48,10 +50,13 @@ func _ready() -> void:
 	_text(ui, "0 м", 65, 458, 14, MUTED)
 	_text(ui, "100 м", 243, 458, 14, MUTED)
 	_text(ui, "200 м", 416, 458, 14, MUTED)
-	_play = _button(ui, "Начать заезд    →", Rect2(64, 515, 394, 72), _start_ride, true)
+	_play = _button(ui, "Начать заезд", Rect2(64, 515, 230, 72), _start_ride, true)
+	_routes = _button(ui, "Маршруты · 30 мин", Rect2(304, 515, 170, 72), _start_ride.bind(true))
 	_play.name = "Play"
 	_lbl_hint = _text(ui, "", 65, 598, 15, MUTED)
-	_text(ui, "A / D    Поворот        Пробел    Прыжок        Esc    Пауза", 65, 660, 15, TEXT)
+	_controls = _text(ui, "", 65, 650, 15, TEXT)
+	Input.joy_connection_changed.connect(_update_controls)
+	_update_controls()
 	_panel(_device, Vector2(411, 80))
 	_device.draw.connect(_bluetooth)
 	_text(_device, "Magene T110", 62, 12, 19, TEXT, true)
@@ -67,6 +72,16 @@ func _ready() -> void:
 	resized.connect(_layout)
 	_sync_status()
 	_play.grab_focus()
+
+
+func _update_controls(_id := -1, _connected := false) -> void:
+	for id in Input.get_connected_joypads():
+		var device := Input.get_joy_name(id)
+		if not device.containsn("Cycle Bike Controller"):
+			var balance := "Левый стик" if Trainer.active else "LB + левый стик"
+			_controls.text = "%s  ·  Правый стик — поворот\n%s — наклон     X — прыжок     Menu — пауза" % [device.left(26), balance]
+			return
+	_controls.text = "A / D — поворот     W / S — наклон вперёд / назад\nПробел — прыжок     Esc — пауза"
 
 
 func _layout() -> void:
@@ -101,19 +116,21 @@ func _sync_status() -> void:
 	_last_status = status
 	_btn_trainer.text = "Отключить" if Trainer.active else "Подключить"
 	_play.disabled = Trainer.active and Trainer.status != "connected"
+	_routes.disabled = _play.disabled
 	var color := MUTED
 	if Trainer.status == "connected":
 		color = MINT
-	elif Trainer.status in ["missing", "error", "failed"]:
+	elif Trainer.status in ["missing", "error", "failed", "link_failed", "link_lost", "notify_failed", "notify_timeout"]:
 		color = Color("ffbe88")
 	_lbl_trainer.text = status.replace("Станок не подключён", "Не подключён").trim_prefix("T110 · ")
 	if Trainer.status == "failed":
 		_lbl_trainer.text = "Проверьте bridge.exe и порт 5005"
 	_lbl_trainer.add_theme_color_override("font_color", color)
 	_device.queue_redraw()
-	_lbl_hint.text = "Без станка · Автоматическая скорость"
+	_update_controls()
+	_lbl_hint.text = "Левый стик или стрелки · ↑ разгон   ↓ тормоз"
 	if Trainer.active:
-		_lbl_hint.text = "Скорость со станка" if not _play.disabled else "Ожидание подключения…"
+		_lbl_hint.text = "Скорость ×%.1f · Настройка в паузе" % Trainer.speed_factor if not _play.disabled else "Ожидание подключения…"
 
 
 func _panel(node: Panel, dimensions: Vector2) -> void:
@@ -221,8 +238,10 @@ func _on_trainer_pressed() -> void:
 		Trainer.start(_find_bridge_exe())
 
 
-func _start_ride() -> void:
-	var error := get_tree().change_scene_to_file(RIDE_SCENE)
+func _start_ride(routes := false) -> void:
+	var ride = load(RIDE_SCENE).instantiate()
+	ride.open_map_on_start = routes
+	var error := get_tree().change_scene_to_node(ride)
 	if error != OK:
 		_lbl_hint.text = "Не удалось загрузить трассу. Попробуйте ещё раз."
 		push_error("Could not start ride: %s" % error_string(error))

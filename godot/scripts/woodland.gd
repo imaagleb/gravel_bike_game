@@ -32,6 +32,39 @@ func build(kind: String) -> ArrayMesh:
 			for i in 4:
 				var p := Vector3(cos(i * 2.4), -.17, sin(i * 2.4)) * .51
 				_crown(p, .68, _rng.randf_range(.72, 1.43), Color("418456") if kind == "bush" else Color("99b942"))
+		"cactus":
+			var green := Color("369665")
+			_form(Vector3(0,-.24,0),Vector3(.24,3.55,.24),[0,.62,.94,1],[.85,1,.89,0],green,10)
+			for side in [-1,1]:
+				var y := 1.15 if side < 0 else 1.75
+				for i in 4:
+					var a := i*PI/6.
+					var p := Vector3(side*(.15+.48*sin(a)),y+.42*(1.-cos(a)),0)
+					_crown(p-Vector3.UP*.17,.19,.4,green)
+				_form(Vector3(side*.63,y+.35,0),Vector3(.17,.95,.17),[0,.84,1],[1,.93,0],green,8)
+			_crown(Vector3(0,3.19,0),.11,.21,Color("ff724a"))
+		"wheat","crop":
+			var grain := kind == "wheat"
+			for i in 8:
+				var p := Vector3((i%2)*.18,-.08,i*.13)
+				var h := _rng.randf_range(.52,.84) if grain else _rng.randf_range(.27,.47)
+				var tint := Color("f6c349") if grain else Color("85b633")
+				var tip := p+Vector3(.07,h,.04)
+				var w := .075 if grain else .15
+				_face(p-Vector3.RIGHT*w,p+Vector3.RIGHT*w,tip,tint)
+				_face(p+Vector3.RIGHT*w,p-Vector3.RIGHT*w,tip,tint)
+				_face(p-Vector3.BACK*w,p+Vector3.BACK*w,tip,tint.darkened(.16))
+				_face(p+Vector3.BACK*w,p-Vector3.BACK*w,tip,tint.darkened(.16))
+		"reeds":
+			for i in 6:
+				var root := Vector3(_rng.randf_range(-.45,.45),0,_rng.randf_range(-.45,.45))
+				var height := _rng.randf_range(.76,1.55)
+				_bole(root,height,.018,"758432")
+				_form(root+Vector3.UP*(height-.15),Vector3(.048,.25,.048),[0,.12,.87,1],[.5,1.,1.,.35],Color("834422"),5)
+				var tip := root + Vector3(.3,height*.65,.12)
+				var edge := Vector3(0,0,.065)
+				_face(root-edge,root+edge,tip,Color("98ae46"))
+				_face(root+edge,root-edge,tip,Color("728c31"))
 		"flowers":
 			for i in 5:
 				var p := Vector3(_rng.randf_range(-.34, .34), -.055, _rng.randf_range(-.34, .34))

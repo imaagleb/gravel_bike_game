@@ -6,10 +6,12 @@ Run:  python test_protocol.py
 import asyncio
 import socket
 import struct
+from types import SimpleNamespace
 
 from bridge import (
     BikeState,
     send_loop,
+    select_device,
     MAX_GRADE_PCT,
     OP_SET_SIM_PARAMS,
     _UDPProtocol,
@@ -130,7 +132,19 @@ async def test_resistance():
     print("Resistance, control recovery and timeout OK")
 
 
+def test_selection():
+    generic = SimpleNamespace(name="Magene T110")
+    target = SimpleNamespace(name=None)
+    devices = {1: (generic, SimpleNamespace(local_name=None))}
+    assert select_device(devices, "T110") is generic
+    devices[2] = (target, SimpleNamespace(local_name="12268-5"))
+    assert select_device(devices, "T110") is target
+    assert select_device(devices, "Magene") is generic
+    assert select_device(devices, "other") is None
+
+
 if __name__ == "__main__":
+    test_selection()
     asyncio.run(test_resistance())
     test_speed()
     test_sim_packet()

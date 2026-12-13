@@ -1,0 +1,5 @@
+[gd_scene format=3 uid="uid://bsfpom1b8e01x"]
+
+[ext_resource type="PackedScene" uid="uid://ckg8qjnte26x7" path="res://models/trees/gravel_rally_forest/scene.gltf" id="1_d66cu"]
+
+[node name="Sketchfab_Scene" unique_id=1552431058 instance=ExtResource("1_d66cu")]

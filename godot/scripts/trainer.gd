@@ -1,5 +1,11 @@
 extends Node
 
+const SETTINGS := "user://trainer.cfg"
+const MIN_FACTOR := 1.0
+const MAX_FACTOR := 3.0
+const DEFAULT_FACTOR := 1.5
+var speed_factor := DEFAULT_FACTOR
+
 var active := false
 var status := "idle"
 var _udp := PacketPeerUDP.new()
@@ -15,6 +21,21 @@ var _kmh := -1.0
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	load_factor()
+
+
+func load_factor(path := SETTINGS) -> void:
+	var config := ConfigFile.new()
+	if config.load(path) == OK:
+		var value = config.get_value("ride", "speed_factor", DEFAULT_FACTOR)
+		if (value is float or value is int) and is_finite(value):
+			speed_factor = clampf(snappedf(value, .1), MIN_FACTOR, MAX_FACTOR)
+
+
+func save_factor(path := SETTINGS) -> Error:
+	var config := ConfigFile.new()
+	config.set_value("ride", "speed_factor", speed_factor)
+	return config.save(path)
 
 
 func start(path: String) -> void:
@@ -71,14 +92,28 @@ func _process(_delta: float) -> void:
 			status = "failed"
 
 
+func measured_kmh() -> float:
+	return maxf(0.0, _kmh)
+
+
 func speed_mps() -> float:
-	return maxf(0.0, _kmh) / 3.6
+	return measured_kmh() * speed_factor / 3.6
+
+
+func pedal_rpm() -> float:
+	# When cadence is absent, estimate from the unscaled wheel speed.
+	return rpm if rpm >= 0. else minf(105., measured_kmh() / 3.6 * 12.)
 
 
 func description() -> String:
 	match status:
 		"searching": return "Поиск T110 по Bluetooth…"
-		"connecting": return "Подключение к T110…"
+		"connecting": return "Станок найден · Связь…"
+		"subscribing": return "Запрос данных FTMS…"
+		"notify_failed": return "Ошибка подписки FTMS"
+		"notify_timeout": return "FTMS не ответил за 12 с"
+		"link_lost": return "Потеряна связь Bluetooth"
+		"link_failed": return "Нет связи · Повтор…"
 		"connected":
 			return "T110 · %.1f км/ч" % _kmh if _kmh >= 0 else "T110 подключён · Крутите педали"
 		"missing": return "T110 не найден · Повторяю поиск"

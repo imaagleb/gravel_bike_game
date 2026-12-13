@@ -2,9 +2,8 @@
 
 **A home-brew indoor-cycling trainer game.** Ride a real bike on a smart trainer
 through a virtual forest road in **Godot** — and feel the trainer's resistance
-follow the virtual gradient in real time. Steering and jumping come from a
-**handlebar-mounted ESP32-S3 controller**: no gamepad, no VR rig, just your real
-handlebars.
+follow the virtual gradient in real time. Steer and jump with an Xbox controller,
+a handlebar-mounted ESP32-S3 controller or your keyboard.
 
 ![Godot](https://img.shields.io/badge/Godot-4.x-478cbf?logo=godotengine&logoColor=white)
 ![ESP32-S3](https://img.shields.io/badge/ESP32--S3-PlatformIO-e7352c?logo=espressif&logoColor=white)
@@ -17,8 +16,13 @@ handlebars.
 On Windows, enable Bluetooth, power up the T110 and close other trainer
 apps. Choose **Подключить Magene T110** in the menu, pedal to check the
 speed, then choose **Играть**. Keep `bridge.exe` beside the exported game.
-The menu starts it automatically. Starting a ride without connecting
-keeps the simulated speed model.
+The menu starts it automatically. Without a trainer the bike starts at rest.
+Push the left stick up to accelerate, release to coast and pull down to brake.
+
+With the T110, open the pause menu and adjust **Скорость от T110** using
+the mouse or D-pad. The multiplier defaults to 1.5× and ranges from 1× to 3×.
+It scales in-game speed only. Cadence and resistance commands stay unchanged.
+The game saves the selection in `user://trainer.cfg`.
 
 The game polls the bridge on localhost port 5005 for connection status
 and FTMS Indoor Bike Data speed. After three seconds without a speed
@@ -84,10 +88,49 @@ python bridge.py               # real run (scans for "T110")
 
 **3 · Play** — open `godot/project.godot` in Godot 4.x and press **F5**.
 
-| Action | Gamepad | Keyboard |
-|--------|---------|----------|
-| Steer left / right | Handlebar tilt | `A` / `D` |
-| Jump | BOOT button | `Space` |
+Connect the Xbox controller to Windows via USB or Bluetooth. The game detects
+controllers when plugged in, including during a ride.
+
+| Action | Xbox | ESP32 | Keyboard |
+|--------|------|-------|----------|
+| Steer left / right | Right stick | Handlebar tilt | `A` / `D` |
+| Accelerate / brake without trainer | Left stick up / down | — | ↑ / ↓ |
+| Lean forward / back | Left stick up / down (hold LB on the ground without a trainer) | — | `W` / `S` |
+| Jump | X | BOOT button | `Space` |
+| Cycle camera | Y | — | `C` |
+| Rear, close, cockpit, side, overhead | — | — | `1` to `5` |
+| Pause / resume | Menu | — | `Esc` |
+
+Hold LB without a trainer and move the left stick up for the front wheel
+or down for the rear. Track the moving green zone with the white dot.
+On keyboard, tap W or S to adjust the dot. After losing balance, centre
+the stick before trying again. Front-wheel balance disables pedal drive.
+
+In the air, use the right stick horizontally (A/D) to turn and the left
+stick vertically (W/S) to flip. Centre the throttle first if you took off
+while accelerating. Release to slow rotation or countersteer to reverse.
+Both axes work together. The bike lands facing the angle you chose.
+Try the pink ramp 45 m ahead for extra airtime.
+
+## Island and navigation
+
+Choose **Маршруты · 30 мин** from the main menu or **Карта острова**
+from pause. Select **Вдоль моря** with the mouse, Xbox A or Enter. The
+lime line follows a 13 km coastal loop with grades below 1.2%. Steering
+is automatic. Speed comes from the trainer with your selected multiplier,
+or from the usual manual speed controls when riding without a trainer.
+The timer counts 30 minutes of movement, repeating the loop if needed.
+Return to the map to leave the route early. The finish screen shows
+the total in-game distance.
+
+The island measures 4 km through the start, about ten minutes at a steady
+24 km/h on a straight crossing. A gravel trail circles the island just inland
+from the beach. The sea marks the riding boundary.
+
+The minimap follows the bike with north up. Open **Карта острова** in the
+pause menu to see the whole island. Zoom in to see jump ramps. Drag the map
+or move the left stick to pan. Use the mouse wheel or LB/RB to zoom, X to
+find the bike, Y for the whole island, and B or Esc to return to pause.
 
 ## How it feels
 
@@ -95,7 +138,7 @@ python bridge.py               # real run (scans for "T110")
   heavy, descents spin easy.
 - **Surface** alternates asphalt / gravel / grass; higher rolling resistance
   slows you down and is shown on the HUD.
-- A simple **power model** drives the speed: `v = P / (m · g · (grade + Crr))`.
+- In manual mode, stick deflection sets the desired speed. Grade, rolling resistance and drag affect coasting.
 - The HUD shows **speed, grade, surface and elevation** live.
 
 ## Testing

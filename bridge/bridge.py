@@ -41,6 +41,7 @@ def _import_bleak():
         raise SystemExit(1)
 
 # --- BLE / FTMS constants ---------------------------------------------------
+FTMS_SERVICE = "00001826-0000-1000-8000-00805f9b34fb"
 FTMS_CONTROL_POINT = "00002ad9-0000-1000-8000-00805f9b34fb"
 INDOOR_BIKE_DATA = "00002ad2-0000-1000-8000-00805f9b34fb"
 OP_REQUEST_CONTROL = 0x00
@@ -55,6 +56,7 @@ MAX_GRADE_PCT = 6.0   # Magene T110 physical limit
 MIN_SEND_INTERVAL = 0.1   # never write faster than 10 Hz
 
 DEFAULT_NAME = "T110"
+PREFERRED_NAME = "12268-5"
 DEFAULT_PORT = 5005
 
 
@@ -78,6 +80,7 @@ class BikeState:
         self.last_sent = 0.0
         self.status = "searching"
         self.last_poll = time.monotonic()
+        self.stop_requested = False
         self.session = ""
         self.sample_time = -10.0
         self.rpm = None
@@ -129,7 +132,7 @@ class _UDPProtocol(asyncio.DatagramProtocol):
 
     def datagram_received(self, data: bytes, addr) -> None:
         if self.state.session and data == b"STOP" + self.state.session.encode():
-            self.state.last_poll = float("-inf")
+            self.state.stop_requested = True
         elif data == b"T110?" + self.state.session.encode():
             self.state.last_poll = time.monotonic()
             self.transport.sendto(self.state.snapshot(), addr)
@@ -138,14 +141,33 @@ class _UDPProtocol(asyncio.DatagramProtocol):
             self.state.update(grade, speed, surface)
 
 
+def select_device(discovered, name: str):
+    fallback = None
+    for device, adv in discovered.values():
+        names = [(n or "").strip().casefold() for n in (device.name, adv.local_name)]
+        if name == DEFAULT_NAME and PREFERRED_NAME in names:
+            return device
+        if fallback is None and any(name.casefold() in n for n in names):
+            fallback = device
+    return fallback
+
+
 async def find_device(name: str, timeout: float):
     bleak = _import_bleak()
     print(f"Scanning for '{name}' for {timeout:.0f}s ...", flush=True)
-    discovered = await bleak.BleakScanner.discover(timeout=timeout, return_adv=True)
-    for device, _adv in discovered.values():
-        if any(name.lower() in (n or '').lower() for n in (device.name, _adv.local_name)):
-            return device
-    return None
+    async with bleak.BleakScanner() as scanner:
+        if name == DEFAULT_NAME:
+            async def preferred():
+                async for device, adv in scanner.advertisement_data():
+                    if PREFERRED_NAME in (device.name, adv.local_name):
+                        return device
+            try:
+                return await asyncio.wait_for(preferred(), timeout)
+            except asyncio.TimeoutError:
+                pass
+        else:
+            await asyncio.sleep(timeout)
+        return select_device(scanner.discovered_devices_and_advertisement_data, name)
 
 
 class ControlPoint:
@@ -237,8 +259,10 @@ async def send_loop(client, state: BikeState) -> None:
 
 
 async def trainer_task(state: BikeState, name: str, scan_timeout: float) -> None:
+    cached = True
     while True:
         try:
+            state.status = "searching"
             device = await find_device(name, scan_timeout)
             if device is None:
                 state.status = "missing"
@@ -249,8 +273,20 @@ async def trainer_task(state: BikeState, name: str, scan_timeout: float) -> None
             state.status = "connecting"
             print(f"Connecting to {device.name} [{device.address}] ...", flush=True)
             bleak = _import_bleak()
-            async with bleak.BleakClient(device) as client:
-                await client.start_notify(INDOOR_BIKE_DATA, state.on_bike_data)
+            async with bleak.BleakClient(device, timeout=10, services=[FTMS_SERVICE],
+                                         winrt={"use_cached_services": cached}) as client:
+                state.status = "subscribing"
+                try:
+                    await asyncio.wait_for(client.start_notify(
+                        INDOOR_BIKE_DATA, state.on_bike_data), 12)
+                except Exception as exc:
+                    if not client.is_connected or "unreachable" in str(exc).lower():
+                        state.status = "link_lost"
+                    elif isinstance(exc, asyncio.TimeoutError):
+                        state.status = "notify_timeout"
+                    else:
+                        state.status = "notify_failed"
+                    raise
                 state.status = "connected"
                 try:
                     await send_loop(client, state)
@@ -259,7 +295,11 @@ async def trainer_task(state: BikeState, name: str, scan_timeout: float) -> None
                     state.control = "unavailable"
                     await asyncio.sleep(3)
         except Exception as exc:
-            state.status = "error"
+            if state.status == "connecting":
+                state.status = "link_failed"
+            elif state.status not in ("link_lost", "notify_timeout", "notify_failed"):
+                state.status = "error"
+            cached = not cached
             print(f"connection error: {exc!r}", flush=True)
 
         finally:
@@ -311,7 +351,7 @@ async def main() -> None:
             if args.game:
                 while not task.done():
                     await asyncio.sleep(0.1)
-                    if time.monotonic() - state.last_poll > 15:
+                    if state.stop_requested or time.monotonic() - state.last_poll > 15:
                         task.cancel()
                         await asyncio.gather(task, return_exceptions=True)
                         return

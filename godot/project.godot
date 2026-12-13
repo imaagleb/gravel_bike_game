@@ -13,6 +13,7 @@ config_version=5
 compatibility/default_parent_skeleton_in_mesh_instance_3d=true
 
 [application]
+config/icon="res://gravel.png"
 
 config/name="cycle_app"
 config/description="Indoor cycling trainer game (ESP32 handlebar controller + Magene T110)."
@@ -29,6 +30,7 @@ _mcp_game_helper="*res://addons/godot_ai/runtime/game_helper.gd"
 
 window/size/viewport_width=1280
 window/size/viewport_height=720
+window/size/mode=3
 
 [editor_plugins]
 

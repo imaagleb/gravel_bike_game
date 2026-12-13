@@ -225,12 +225,16 @@ func _joint(a: Vector3, b: Vector3, pole: Vector3, upper: float, lower: float) -
 	return a + axis * along + pole.slide(axis).normalized() * sqrt(maxf(0, upper * upper - along * along))
 
 
-func pose(angle: float) -> void:
-	var hips := Vector3(.011 * sin(angle), 1.073, -.184)
-	var spine := _axis(Vector3(.026 * sin(angle), .36, .418))
+func pose(angle: float, shift := 0., support := 0., sole := Transform3D.IDENTITY) -> void:
+	var push := maxf(0., shift)
+	var hips := Vector3(.011 * sin(angle), 1.073 + .02 * push, -.184 + .02 * shift + .067 * push)
+	var spine := _axis(Vector3(.026 * sin(angle), .36 - .068 * push, .418 + .05 * push))
+	# Slide off the nose of the saddle and keep the torso above the frame.
+	hips = hips.lerp(Vector3(.025, .925, .045), support)
+	spine = spine.slerp(_axis(Vector3(-.085, .48, .27)), support)
 	_place("Hips", hips)
 	_place("Spine", hips, spine)
-	_place("Head", hips + spine * Vector3(0, .706, -.091))
+	_place("Head", hips + spine * Vector3(0, .706, -.091), Basis(Vector3.RIGHT, -rotation.x * .56))
 	for side in SIDES:
 		var s := str(side)
 		var shoulder := hips + spine * Vector3(.162 * side, .498, 0)
@@ -246,6 +250,12 @@ func pose(angle: float) -> void:
 		_place("Pedal" + s, pedal)
 		var shoe := Basis(Vector3.RIGHT, .12 - .12 * cos(phase))
 		var ankle := pedal + Vector3(.045 * side, 0, 0) - shoe * Vector3(0, -.111, .093)
+		if side == 1 and support > 0.:
+			# The sole is centered 10.2 cm below and 5.8 cm ahead of the ankle.
+			var planted := sole * Vector3(0., .102, -.058)
+			ankle = ankle.lerp(planted, support)
+			ankle += Vector3(.085, .055, 0.) * sin(PI * support)
+			shoe = shoe.slerp(sole.basis, support)
 		var hip := hips + Vector3(.096 * side, 0, 0)
 		var knee := _joint(hip, ankle, Vector3(.045 * side, 0, 1), .435, .435)
 		_place("Thigh" + s, hip, _axis(knee - hip))
@@ -256,3 +266,15 @@ func pose(angle: float) -> void:
 func roll(angle: float) -> void:
 	for wheel in wheels:
 		wheel.rotate_x(angle)
+
+
+func set_cockpit(enabled: bool) -> void:
+	for attachment in rig.get_children():
+		var bone := rig.get_bone_name(attachment.bone_idx)
+		if bone.begins_with("Crank") or bone.begins_with("Pedal"):
+			continue
+		for part in attachment.get_children():
+			if part is MeshInstance3D:
+				part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY if enabled else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+			for detail in part.get_children():
+				detail.visible = not enabled

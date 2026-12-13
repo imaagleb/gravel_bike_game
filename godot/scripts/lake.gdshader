@@ -3,15 +3,15 @@ render_mode cull_disabled, specular_disabled;
 
 uniform vec3 deep : source_color = vec3(.035, .52, .66);
 uniform vec3 shallow : source_color = vec3(.23, .79, .76);
-uniform float radius = 34.;
+
 varying vec2 lake;
 
 void vertex() {
-	lake = VERTEX.xz;
+	lake = (MODEL_MATRIX * vec4(VERTEX, 1.)).xz;
 }
 
 void fragment() {
-	float shore = smoothstep(.54, .96, length(lake) / radius);
+	float shore = smoothstep(-6., 0., UV.y);
 	vec2 p = vec2(lake.y * .61, lake.x * 2.8);
 	p.y += .26 * sin(p.x + TIME * .9);
 	float row = floor(p.y);

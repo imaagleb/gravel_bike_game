@@ -1,9 +1,22 @@
 class_name WorldGenerator
 extends Node3D
 
+const Ramp := preload("res://scripts/jump_ramp.gd")
+const CoastRoute := preload("res://scripts/coast_route.gd")
+# Half-angle giving 1/8 of the island area, integrated over coast_radius².
+const PARK_HALF_ANGLE := .40671
+const PARK_NEAR := -352.
+const PARK_FAR := -1568.
+const PARK_Z := -64.
+const PARK_RADIUS := 32.
 const CHUNK_SIZE := 64
 const GRID_STEP := 2
+const MOUNTAIN_START := 1024
+const ALPINE_STEP := 1
 const CHUNK_RADIUS := 1
+const ISLAND_RADIUS := 2000.0
+const SEA_LEVEL := -16.
+const BEACH_MARGIN := 2.5
 const PROFILE_HALF_LENGTH := 96.0
 const HILL_AMPLITUDE := 14.0
 const Woodland := preload("res://scripts/woodland.gd")
@@ -12,14 +25,20 @@ const BUSHES := ["bush", "heather"]
 
 const GRASS_PER_CHUNK := 3000          # grass tufts scattered across every chunk
 
-# A single hand-placed lake: the terrain is carved into a bowl here and a
-# turquoise water disc fills it. The water level is derived from the lake rim
-# so the whole shoreline always sits above the surface.
-const LAKE_CENTER := Vector2(46.0, 84.0)
-const LAKE_RADIUS := 34.0
-const LAKE_DEPTH := 5.0
-const LAKE_SHORE_MARGIN := 0.7         # water sits this far below the lowest rim point
-const LAKE_SEGMENTS := 64
+# x, z and two shoreline radii in metres.
+const LAKES := [
+	Vector4(-1145,506,105,66), Vector4(824,265,87,51),
+	Vector4(-966,-1110,132,88), Vector4(800,-640,93,105),
+	Vector4(-619,1130,85,130), Vector4(915,-246,106,65),
+	Vector4(185,-205,55,31), Vector4(-350,430,89,48),
+	Vector4(360,1180,166,99), Vector4(-225,-1250,119,62)
+]
+var rivers := preload("res://scripts/rivers.gd").new()
+const DECK := 1.2
+const FARM := Vector2(45,465)
+const VILLAGE := Vector2(0, 98)
+const WEST := -600.
+const LANE_EDGE := 3.5
 
 # Trees get a slim vertical trunk collider so the bike bumps into them.
 const TRUNK_RADIUS := 0.35       # trunk collision radius (m)
@@ -28,26 +47,32 @@ const TRUNK_HEIGHT := 5.0        # trunk collision height (m)
 const SURFACE_ASPHALT := 0
 const SURFACE_GRAVEL := 1
 const SURFACE_GRASS := 2
-const ROLLING_RESISTANCE := [0.006, 0.012, 0.020]
+const SURFACE_SAND := 3
+const ROLLING_RESISTANCE := [0.006, 0.012, 0.020, 0.029]
 
 var _height_noise := FastNoiseLite.new()
 var _trail_noise := FastNoiseLite.new()
 var _color_noise := FastNoiseLite.new()
+var _ramps: Dictionary[Vector2i, Ramp] = {}
 var _chunks: Dictionary[Vector2i, Node3D] = {}
+var _pending_horizon: Array[Vector2i] = []
+var _horizon: Dictionary[Vector2i, Node3D] = {}
 var _center := Vector2i(2147483647, 2147483647)
 var _terrain_material := ShaderMaterial.new()
 var _plants: Dictionary[String, Mesh] = {}
 var _grass_mesh: ArrayMesh
 var _grass_material := StandardMaterial3D.new()
 var _rock := SphereMesh.new()
+var _sandstone: SphereMesh
 var _log := CylinderMesh.new()
 var _mushroom_stem := CylinderMesh.new()
 var _mushroom_cap := SphereMesh.new()
-var _water_level := 0.0
-var _water: MeshInstance3D
+var _water_material := ShaderMaterial.new()
+var coast: CoastRoute
 
 
 func _init() -> void:
+	coast = CoastRoute.new(self)
 	_height_noise.seed = 20240607
 	_height_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
 	_height_noise.frequency = 0.006
@@ -56,18 +81,19 @@ func _init() -> void:
 
 	_trail_noise.seed = 99173
 	_trail_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
-	_trail_noise.frequency = 0.013
+	_trail_noise.frequency = .0032
 	_trail_noise.fractal_type = FastNoiseLite.FRACTAL_NONE
 	_color_noise.seed = 47373
 	_color_noise.frequency = 0.038
 
-	_compute_lake_level()
+	_water_material.shader = preload("res://scripts/lake.gdshader")
 
 
 func _ready() -> void:
 	_terrain_material.shader = preload("res://scripts/meadow.gdshader")
+	_terrain_material.set_shader_parameter("road_edge",LANE_EDGE)
 	var woodland := Woodland.new()
-	for kind in BIG_TREES + BUSHES + ["flowers"]:
+	for kind in BIG_TREES + BUSHES + ["flowers","wheat","crop","cactus","reeds"]:
 		if not _plants.has(kind):
 			_plants[kind] = woodland.build(kind)
 
@@ -76,6 +102,8 @@ func _ready() -> void:
 	_rock.radial_segments = 7
 	_rock.rings = 3
 	_rock.material = _prop_material(Color("#807469"))
+	_sandstone = _rock.duplicate()
+	_sandstone.material = _prop_material(Color("#b66b43"))
 	_log.height = 1.0
 	_log.top_radius = 0.67
 	_log.bottom_radius = 1.0
@@ -99,27 +127,170 @@ func _ready() -> void:
 	_grass_material.roughness = 1.0
 	_grass_material.cull_mode = BaseMaterial3D.CULL_DISABLED
 	_grass_mesh = _build_grass_mesh()
-	_setup_lake()
+	_build_landmarks()
+	_setup_sea()
+
+
+signal _resume_build
+
+const BUILD_BUDGET_US := 3500
+var _deadline := 0
+var _building := false
+var _unfinished: Node3D
+var _pending_chunks: Array[Vector2i] = []
+
+
+func _exit_tree() -> void:
+	if _unfinished != null:
+		_unfinished.free()
 
 
 func update_chunks(position_in_world: Vector3) -> void:
 	var center := Vector2i(floori(position_in_world.x / CHUNK_SIZE), floori(position_in_world.z / CHUNK_SIZE))
-	if center == _center:
-		return
-	_center = center
-	for coord in _chunks.keys():
-		var offset: Vector2i = coord - center
-		if absi(offset.x) > CHUNK_RADIUS or absi(offset.y) > CHUNK_RADIUS:
-			var chunk: Node3D = _chunks[coord]
-			remove_child(chunk)
-			chunk.queue_free()
-			_chunks.erase(coord)
-	for z in range(center.y - CHUNK_RADIUS, center.y + CHUNK_RADIUS + 1):
-		for x in range(center.x - CHUNK_RADIUS, center.x + CHUNK_RADIUS + 1):
-			var coord := Vector2i(x, z)
-			if not _chunks.has(coord):
-				_chunks[coord] = _build_chunk(coord)
+	if center != _center:
+		# Spawn and teleports need the ground and collisions immediately.
+		var immediate := _chunks.is_empty() or not _chunks.has(center)
+		if immediate and _building:
+			_deadline = 0
+			_resume_build.emit()
+		_center = center
+		_update_horizon(center)
+		_pending_chunks.clear()
+		for coord in _chunks.keys():
+			if not _nearby(coord):
+				_chunks[coord].queue_free()
+				_chunks.erase(coord)
+				_ramps.erase(coord)
+		for z in range(center.y - CHUNK_RADIUS, center.y + CHUNK_RADIUS + 1):
+			for x in range(center.x - CHUNK_RADIUS, center.x + CHUNK_RADIUS + 1):
+				var coord := Vector2i(x, z)
+				if not _chunks.has(coord):
+					_pending_chunks.append(coord)
+		if immediate:
+			_deadline = 0
+			while not _pending_chunks.is_empty():
+				_stream_tile(_pending_chunks.pop_back(), false)
+			return
+		var rider := Vector2(position_in_world.x, position_in_world.z) / CHUNK_SIZE - Vector2(.5,.5)
+		_pending_chunks.sort_custom(func(a: Vector2i, b: Vector2i):
+			return Vector2(a).distance_squared_to(rider) > Vector2(b).distance_squared_to(rider))
 
+	_deadline = Time.get_ticks_usec() + BUILD_BUDGET_US
+	if _building:
+		_resume_build.emit()
+	elif not _pending_chunks.is_empty():
+		_stream_tile(_pending_chunks.pop_back(), false)
+	elif not _pending_horizon.is_empty():
+		_stream_tile(_pending_horizon.pop_back(), true)
+
+
+func _nearby(coord: Vector2i) -> bool:
+	var offset := (coord - _center).abs()
+	return maxi(offset.x, offset.y) <= CHUNK_RADIUS
+
+
+func _budget_used() -> bool:
+	return _deadline != 0 and Time.get_ticks_usec() >= _deadline
+
+
+func _stream_tile(coord: Vector2i, distant: bool) -> void:
+	_building = true
+	if distant:
+		var tile := await _build_horizon(coord)
+		_pending_horizon.erase(coord)
+		var offset := (coord - _center).abs()
+		if _center.x >= 10 and maxi(offset.x, offset.y) <= 4 and not _nearby(coord):
+			_horizon[coord] = tile
+			add_child(tile)
+		else:
+			tile.free()
+	else:
+		var ramp := _pick_ramp(coord)
+		var chunk := await _build_chunk(coord, ramp)
+		_pending_chunks.erase(coord)
+		if _nearby(coord):
+			_chunks[coord] = chunk
+			if ramp != null:
+				_ramps[coord] = ramp
+			add_child(chunk)
+		else:
+			chunk.free()
+	_unfinished = null
+	_building = false
+
+
+# Low-detail tiles around the normal riding area. The outer edges retain
+# the 2 m vertex spacing so the two mesh resolutions meet without cracks.
+func _update_horizon(center: Vector2i) -> void:
+	_pending_horizon.clear()
+	var radius := 4 if center.x >= 10 else 0
+	for coord in _horizon.keys():
+		var offset: Vector2i = coord-center
+		if maxi(absi(offset.x),absi(offset.y)) > radius or radius == 0:
+			_horizon[coord].queue_free()
+			_horizon.erase(coord)
+	if radius == 0:
+		return
+	for z in range(-radius,radius+1):
+		for x in range(-radius,radius+1):
+			var coord := center+Vector2i(x,z)
+			var distant := maxi(absi(x),absi(z)) > CHUNK_RADIUS
+			if distant and not _horizon.has(coord):
+				_pending_horizon.append(coord)
+			if _horizon.has(coord):
+				_horizon[coord].visible = distant
+	_pending_horizon.sort_custom(func(a: Vector2i,b: Vector2i):
+		return a.distance_squared_to(center) > b.distance_squared_to(center))
+
+
+func _build_horizon(coord: Vector2i) -> Node3D:
+	var origin := Vector2(coord)*CHUNK_SIZE
+	var tile := Node3D.new()
+	_unfinished = tile
+	tile.position = Vector3(origin.x,0,origin.y)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_custom_format(0,SurfaceTool.CUSTOM_RGBA8_UNORM)
+	const STEP := 4
+	var heights := {}
+	for z in range(0,CHUNK_SIZE,STEP):
+		if _budget_used():
+			await _resume_build
+		for x in range(0,CHUNK_SIZE,STEP):
+			var mid := _vertex(origin,x+2,z+2)
+			var corner := Vector2i(x,z)
+			for axis: Vector2i in [Vector2i.RIGHT,Vector2i.DOWN,Vector2i.LEFT,Vector2i.UP]:
+				var edge := corner.y if axis.x else corner.x
+				var spacing := ALPINE_STEP if origin.x >= MOUNTAIN_START else GRID_STEP
+				var stride := spacing if edge == 0 or edge == CHUNK_SIZE else STEP
+				for n in range(0,STEP,stride):
+					var next := corner+axis*stride
+					for v in [corner,next]:
+						if not heights.has(v):
+							heights[v] = _vertex(origin,v.x,v.y)
+					var a: Vector3 = heights[corner]
+					var b: Vector3 = heights[next]
+					var normal := (b-mid).cross(a-mid).normalized()
+					for point: Vector3 in [mid,a,b]:
+						var p := origin+Vector2(point.x,point.z)
+						st.set_normal(normal)
+						st.set_uv(Vector2(_trail_distance(p.x,p.y) if origin.x >= MOUNTAIN_START else .6,.5))
+						st.set_uv2(Vector2(inland(p),water_distance(p)))
+						st.set_color(Color.WHITE)
+						st.set_custom(0,Color(0,mountain_weight(p),0.))
+						st.add_vertex(point)
+					corner = next
+	st.generate_normals()
+	var arrays := st.commit_to_arrays()
+	_add_water(tile,arrays)
+	var ground := MeshInstance3D.new()
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+	ground.mesh = mesh
+	ground.material_override = _terrain_material
+	ground.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	tile.add_child(ground)
+	return tile
 
 func total_length() -> float:
 	return PROFILE_HALF_LENGTH * 2.0
@@ -133,115 +304,440 @@ func rolling_resistance(surface_id: int) -> float:
 	return ROLLING_RESISTANCE[clampi(surface_id, 0, ROLLING_RESISTANCE.size() - 1)]
 
 
+# The map projects both world axes in reverse. Blend over a 120 m fringe.
+func field_weight(p: Vector2) -> float:
+	var d := p-Vector2(70,419)
+	if absf(d.x) > 540. or absf(d.y) > 250.:
+		return 0.
+	d.y += 39.*sin(.009*d.x) + 10.*sin(.032*d.x)
+	d.x += 18.*sin(.024*d.y)
+	return 1.-smoothstep(.76,1.,Vector2(d.x/520.,d.y/200.).length())
+
+
+func field_grain(p: Vector2) -> bool:
+	return sin(p.x*.031+p.y*.013+sin(p.y*.026)) + .59*cos(p.y*.046-p.x*.012) >= 0.
+
+
+func sand_weight(p: Vector2) -> float:
+	if p.x > -220. or p.y > -220.:
+		return 0.
+	var west := -p.x + 85.*sin(p.y*.007) + 32.*sin(p.y*.021)
+	var south := -p.y + 95.*sin(p.x*.006) + 30.*sin(p.x*.019)
+	return smoothstep(355.,475.,minf(west,south))
+
+
+func mountain_weight(p: Vector2) -> float:
+	if p.x < 850.:
+		return 0.
+	var boundary := p.x-.00019*p.y*p.y+120.*sin(p.y*.006)+45.*sin(p.y*.017)
+	return smoothstep(1020.,1270.,boundary)
+
+
+# The first pass collects the lowland trails. Beyond it, each valley
+# and saddle follows the same winding centreline as the rideable trail.
+func _pass_x(p: Vector2) -> float:
+	var bend := smoothstep(1140.,1370.,p.x)
+	return p.x + lerpf(65.*_trail_noise.get_noise_2d(p.x,p.y),
+		88.*sin(p.y*.009)+31.*sin(p.y*.021+p.x*.004)+.17*p.y,bend)
+
+
+func _alpine_axes(p: Vector2, x: float) -> Vector2:
+	var z := p.y + 94.*sin(p.x*.008+p.y*.003)+27.*sin(p.x*.027) - .48*(p.x-1100.)
+	var spine := x - 1180. + 44.*sin(.011*p.y)
+	var saddle := z - 380.*sin(p.y*.0017) + 105.*_trail_noise.get_noise_2d(p.x,p.y)
+	return Vector2(wrapf(spine+192.,0.,384.)-192.,wrapf(saddle+247.,0.,494.)-247.)
+
+
+func _mountains(p: Vector2, hills: float) -> float:
+	var pass_x := _pass_x(p)
+	var axes := _alpine_axes(p,pass_x).abs()
+	var rise := smoothstep(8.,185.,axes.y)
+	var crest := 1.-absf(_height_noise.get_noise_2d(p.x*.73,p.y*.65))
+	var spur := 1.-absf(_color_noise.get_noise_2d(p.x*.39,p.y*.39))
+	var summit := 50.+48.*crest*crest+14.*spur+15.*sin(p.x*.022+p.y*.009)
+	var foothills := 6.+2.5*sin(p.x*.012)+1.8*cos(p.y*.011)
+	var ridge := lerpf(8.,summit,smoothstep(9.,146.,axes.x+24.*spur))
+	var shore := coast_radius(p.angle())-p.length()
+	var valley_floor := lerpf(SEA_LEVEL+4.5,foothills,smoothstep(115.,460.,shore))
+	var lift := rise*ridge*smoothstep(1100.,1210.,pass_x)*smoothstep(42.,265.,shore)
+	return lerpf(hills,valley_floor+lift,smoothstep(940.,1170.,p.x))
+
 func _base_sample(x: float, z: float) -> float:
-	return _height_noise.get_noise_2d(x, z) * HILL_AMPLITUDE
+	var hills := _height_noise.get_noise_2d(x, z) * HILL_AMPLITUDE
+	var field := field_weight(Vector2(x,z))
+	if field > 0.:
+		return lerpf(hills,hills*.24+1.,field)
+	var alpine := mountain_weight(Vector2(x,z))
+	if alpine > 0.:
+		var base := lerpf(hills,1.8*sin(x*.016)+1.4*cos(z*.013),smoothstep(0.,.48,alpine))
+		return lerpf(base,_mountains(Vector2(x,z),base),alpine)
+	var sand := sand_weight(Vector2(x,z))
+	if sand == 0.:
+		return hills
+	var phase := .058*x + .025*z + 1.5*sin(z*.024)
+	var dunes := 2.4*sin(phase) + .42*sin(2.*phase+.7)
+	return lerpf(hills,hills*.45+dunes,sand)
+
+
+# Odd harmonics keep opposite shores 4 km apart on every line through spawn.
+func coast_radius(a: float) -> float:
+	return ISLAND_RADIUS + 122.*sin(3.*a) + 77.*cos(5.*a) + 43.*sin(11.*a) + 19.*cos(23.*a) + 8.*sin(51.*a)
+
+
+func inland(p: Vector2) -> float:
+	if p.length_squared() < 1500.*1500.:
+		return 500.
+	return coast_radius(p.angle()) - p.length()
+
+
+func can_ride(p: Vector2) -> bool:
+	if inland(p) < BEACH_MARGIN:
+		return false
+	if on_bridge(p):
+		return true
+	var bank := water_distance(p)
+	# Keep both wheels clear of the shoreline, including irregular lake rims.
+	return bank >= 2.5 and (bank > 6. or height_at(p.x,p.y) > _water_level(inland(p)) + .25)
+
+
+func limit_to_shore(previous: Vector3, destination: Vector3) -> Vector3:
+	# Check the whole move, including jump trajectories and fast trainer input.
+	var start := Vector2(previous.x,previous.z)
+	var end := Vector2(destination.x,destination.z)
+	var steps := maxi(1,ceili(start.distance_to(end)/.5))
+	var safe := start
+	for i in range(1,steps+1):
+		var p := start.lerp(end,float(i)/steps)
+		if not can_ride(p):
+			return Vector3(safe.x,destination.y,safe.y)
+		safe = p
+	return destination
+
+func _setup_sea() -> void:
+	# Rings share the land outline. UV.y measures metres offshore for surf.
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var bands := [-3., 0., 5., 25., 180., 1200.]
+	for i in 1024:
+		for j in bands.size() - 1:
+			for corner in [0, 1, 2, 1, 3, 2]:
+				var a: float = TAU * (i + (corner & 1)) / 1024.
+				var d: float = bands[j + (corner >> 1)]
+				var p := Vector2.from_angle(a) * (coast_radius(a) + d)
+				st.set_uv(Vector2(0, d))
+				st.set_normal(Vector3.UP)
+				st.add_vertex(Vector3(p.x, SEA_LEVEL, p.y))
+	var ocean := MeshInstance3D.new()
+	ocean.name = "Sea"
+	ocean.mesh = st.commit()
+	var water := ShaderMaterial.new()
+	water.shader = preload("res://scripts/sea.gdshader")
+	ocean.material_override = water
+	ocean.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(ocean)
+
+
+func _water_level(d: float) -> float:
+	return SEA_LEVEL * (1. - smoothstep(48., 180., d))
+
+
+func _deck_height(p: Vector2) -> float:
+	if absf(p.x) < 1900.:
+		return DECK
+	var a := p.angle()
+	return SEA_LEVEL + 3.6 + 1.15 * sin(12.*a) + .42 * sin(21.*a)
 
 
 # Terrain height including the carved lake basin (the mesh, collisions and the
 # bike's ground-following all use this).
 func _height_sample(x: float, z: float) -> float:
-	return _carve_lake(x, z, _base_sample(x, z))
+	if x == MOUNTAIN_START and fmod(z,2.) != 0.:
+		var z0 := floorf(z*.5)*2.
+		return lerpf(_height_sample(x,z0),_height_sample(x,z0+2.),(z-z0)*.5)
+	var d := inland(Vector2(x, z))
+	if d < 180.:
+		var beach := SEA_LEVEL + clampf(d, -20., 45.) * .105
+		var land := lerpf(beach, _base_sample(x,z), smoothstep(25., 180., d))
+		# A level cross-section and long rolling grades along the coast road.
+		var offset := absf(d - CoastRoute.INSET)
+		if offset < 22.:
+			var a := atan2(z, x)
+			var road := SEA_LEVEL + 3.6 + 1.15 * sin(12.*a) + .42 * sin(21.*a)
+			land = lerpf(road, land, smoothstep(6., 22., offset))
+		var shore_bank := water_distance(Vector2(x,z))
+		if shore_bank >= 12.:
+			return land
+		var level := _water_level(d)
+		var edge := level + DECK * clampf(shore_bank / 4., -2., 1.)
+		if offset < 22.:
+			edge += (_deck_height(Vector2(x,z)) - level - DECK) * smoothstep(0.,6.,shore_bank) * (1.-smoothstep(6.,22.,offset))
+		return lerpf(edge,land,smoothstep(7.,12.,shore_bank))
+	var p := Vector2(x,z)
+	var bank := water_distance(p)
+	var land := lerpf(DECK, _base_sample(x,z), smoothstep(9., 53., bank))
+	land = lerpf(DECK, land, smoothstep(23., 49., village_distance(p)))
+	# Keep takeoffs and landings on the same gentle grade. Blend into the
+	# surrounding hills before applying the existing highway crossings.
+	if x < -220. and x > PARK_FAR - 80. and z > -170. and z < 40.:
+		var distance := park_distance(p)
+		var grade := DECK + 1.4 * sin((x + 600.) * TAU / 224.) * smoothstep(36., 110., absf(x + 600.))
+		var weight := smoothstep(220., 340., -x) * (1. - smoothstep(7., 42., distance))
+		land = lerpf(land, grade, weight)
+	var road := highway_distance(p)
+	if road < 32.:
+		var t := smoothstep(32.,-WEST-32.,absf(x))
+		var grade := DECK + 3.5*sin(TAU*t)*smoothstep(9.,42.,bank)
+		land = lerpf(grade,land,smoothstep(5.,32.,road))
+	land = lerpf(land,2.,1.-smoothstep(27.,48.,p.distance_to(FARM)))
+	if bank < 4.:
+		return DECK * clampf(bank / 4., -2., 1.)
+	return land
 
 
 func height_at(x: float, z: float) -> float:
 	# Interpolate the same triangles used by the terrain mesh, including at seams.
-	var x0 := floorf(x / GRID_STEP) * GRID_STEP
-	var z0 := floorf(z / GRID_STEP) * GRID_STEP
-	var u := (x - x0) / GRID_STEP
-	var v := (z - z0) / GRID_STEP
-	var h10 := _height_sample(x0 + GRID_STEP, z0)
-	var h01 := _height_sample(x0, z0 + GRID_STEP)
+	var step := ALPINE_STEP if x >= MOUNTAIN_START else GRID_STEP
+	var x0 := floorf(x / step) * step
+	var z0 := floorf(z / step) * step
+	var u := (x - x0) / step
+	var v := (z - z0) / step
+	var h10 := _height_sample(x0 + step, z0)
+	var h01 := _height_sample(x0, z0 + step)
 	if u + v <= 1.0:
 		return _height_sample(x0, z0) * (1.0 - u - v) + h10 * u + h01 * v
-	return _height_sample(x0 + GRID_STEP, z0 + GRID_STEP) * (u + v - 1.0) + h10 * (1.0 - v) + h01 * (1.0 - u)
+	return _height_sample(x0 + step, z0 + step) * (u + v - 1.0) + h10 * (1.0 - v) + h01 * (1.0 - u)
 
 
 func gradient_along(x: float, z: float, dx: float, dz: float) -> float:
 	var step := 2.0
-	return (height_at(x + dx * step, z + dz * step) - height_at(x - dx * step, z - dz * step)) / (2.0 * step)
+	return (_road_height_at(x + dx * step, z + dz * step) - _road_height_at(x - dx * step, z - dz * step)) / (2.0 * step)
 
 
-# --- Lake -------------------------------------------------------------------
-func _compute_lake_level() -> void:
-	# Water sits just below the lowest point of the lake rim, so the entire
-	# shoreline terrain is always above the surface.
-	var rim_min := 1e9
-	for i in range(LAKE_SEGMENTS):
-		var a := TAU * i / LAKE_SEGMENTS
-		var px := LAKE_CENTER.x + cos(a) * LAKE_RADIUS
-		var pz := LAKE_CENTER.y + sin(a) * LAKE_RADIUS
-		rim_min = minf(rim_min, _base_sample(px, pz))
-	_water_level = rim_min - LAKE_SHORE_MARGIN
+func water_distance(p: Vector2) -> float:
+	var nearest := rivers.bank(p)
+	for lake: Vector4 in LAKES:
+		var offset := p - Vector2(lake.x,lake.y)
+		if absf(offset.x) > lake.z*1.25+110. or absf(offset.y) > lake.w*1.25+110.:
+			continue
+		var q := offset / Vector2(lake.z,lake.w)
+		var a := q.angle()
+		var rim := 1. + .14*sin(3.*a+lake.x) + .08*cos(5.*a+lake.y) + .035*sin(9.*a)
+		nearest = minf(nearest,(q.length()-rim)*minf(lake.z,lake.w))
+	return nearest
 
 
-func _in_lake(x: float, z: float, margin: float = 0.0) -> bool:
-	return Vector2(x - LAKE_CENTER.x, z - LAKE_CENTER.y).length() < LAKE_RADIUS + margin
+# Three cross-island roads meet two winding north-south roads.
+const CROSSINGS := [-470.,90.,530.]
 
 
-# Blends the noise height down into a bowl inside the lake and back up to the
-# surrounding ground near the rim, so the shore meets the land naturally.
-func _carve_lake(x: float, z: float, base: float) -> float:
-	var d := Vector2(x - LAKE_CENTER.x, z - LAKE_CENTER.y).length()
-	if d >= LAKE_RADIUS:
-		return base
-	var t := clampf(d / LAKE_RADIUS, 0.0, 1.0)
-	var floor_y := _water_level - LAKE_DEPTH
-	var bowl := lerpf(floor_y, _water_level, smoothstep(0.0, 1.0, t))
-	return lerpf(bowl, base, smoothstep(0.78, 1.0, t))
+func corner_radius(side: float, row: float) -> float:
+	if row == 90.:
+		return 0.
+	return (86. if side < 0. else 137.) if row < 0. else (114. if side < 0. else 75.)
 
 
-# Builds the turquoise water surface disc, placed once at world level.
-func _setup_lake() -> void:
-	var water := MeshInstance3D.new()
-	var disc := CylinderMesh.new()
-	disc.height = 0.12
-	disc.top_radius = LAKE_RADIUS
-	disc.bottom_radius = LAKE_RADIUS
-	disc.radial_segments = 96
-	disc.rings = 1
-	water.mesh = disc
-	water.position = Vector3(LAKE_CENTER.x, _water_level, LAKE_CENTER.y)
+func highway_z(x: float, row := 90.) -> float:
+	var t := smoothstep(32.,-WEST-32.,absf(x))
+	if row == 90.:
+		return 90. - (108. if x < 0. else 73.)*pow(sin(PI*t),2.) + 12.*sin(TAU*t)
+	var weight := smoothstep(0.,134.,600.-absf(x)-corner_radius(x,row))
+	var drift := 49.*sin(x*.009 + row) + 26.*sin(x*.017) + 11.*cos(x*.031)
+	if row > 0.:
+		drift *= smoothstep(22.,132.,absf(x-FARM.x))
+		drift *= smoothstep(65.,148.,absf(x+350.))
+	return row + weight*drift
 
-	var water_mat := ShaderMaterial.new()
-	water_mat.shader = preload("res://scripts/lake.gdshader")
-	water_mat.set_shader_parameter("radius", LAKE_RADIUS)
-	water.material_override = water_mat
-	water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(water)
-	_water = water
+
+func highway_x(z: float, side: float) -> float:
+	# Straight through both villages, bridge decks and junctions.
+	var t := smoothstep(-470.+corner_radius(side,-470.),40.,z) if z < 150. else smoothstep(185.,530.-corner_radius(side,530.),z)
+	var bend := 68.*sin(.014*z+side*2.) + 31.*cos(.029*z) + 27.*side
+	var envelope := sin(PI*t)
+	return side*(600.+envelope*envelope*bend)
+
+
+func highway_axes(p: Vector2) -> Vector2:
+	var row := -470. if p.y < -200. else (90. if p.y < 310. else 530.)
+	var radius := corner_radius(p.x,row)
+	if radius > 0.:
+		var corner := Vector2(absf(p.x)-600.+radius,(p.y-row)*signf(row)+radius)
+		if corner.x > 0. and corner.y > 0.:
+			return Vector2(corner.length()-radius,100.)
+	return Vector2(p.x-highway_x(p.y,signf(p.x) if p.x != 0. else 1.), p.y-highway_z(p.x,row))
+
+
+func highway_distance(p: Vector2) -> float:
+	if absf(p.x) > 700. or p.y < -510. or p.y > 570.:
+		return 100.
+	var axes := highway_axes(p).abs()
+	var vertical := maxf(axes.x,maxf(-470.-p.y,p.y-530.))
+	vertical = maxf(vertical,17.5-absf(p.y-150.))
+	return minf(vertical,maxf(axes.y,absf(p.x)-600.))
+
+func village_distance(p: Vector2) -> float:
+	var d := (p-VILLAGE).abs()
+	d.x = minf(d.x,absf(p.x-WEST))
+	return maxf(d.x,d.y-5.)
+
+
+func bridge_offset(p: Vector2) -> Vector2:
+	return rivers.bridge_offset(p)
+
+
+func on_bridge(p: Vector2) -> bool:
+	var b := bridge_offset(p)
+	return b.x <= 3. and b.y <= 14.
+
+
+func _reserved(x: float, z: float, margin := 0.) -> bool:
+	var p := Vector2(x,z)
+	return highway_distance(p) < 5.+margin or water_distance(p) < margin + 2. or village_distance(p) < 21.+margin or (bridge_offset(p).x < 5.+margin and bridge_offset(p).y < 27.+margin)
+
+
+# Follow irregular noise contours with a winding through-trail. Access spurs
+# connect each bridge to both bank paths even when the contour turns away.
+func _trail_axes(p: Vector2) -> Vector2:
+	if p.x >= MOUNTAIN_START:
+		var pass_x := _pass_x(p)
+		if pass_x >= 1100.:
+			return _alpine_axes(p,pass_x)
+	var warp := _trail_noise.get_noise_2d(p.x,p.y)
+	var x := p.x + 82.*warp + 43.*sin(.009*p.y + .003*p.x)
+	var z := p.y + 79.*_trail_noise.get_noise_2d(p.y+340.,-p.x) + 52.*sin(.012*p.x)
+	var path := _trail_noise.get_noise_2d(x*1.25 + 713.,z*1.25 - 182.) * 107.
+	var through := z + .32*x + 34.*sin(x*.018)
+	var bends := wrapf(through + 127.,0.,254.) - 127.
+	if absf(p.x) < 70. and absf(p.y) < 125.:
+		var lane := p.x - 11.*sin(.046*p.y)*smoothstep(8.,56.,absf(p.y))*(1.-smoothstep(54.,90.,absf(p.y)))
+		path = minf(absf(path),maxf(absf(lane),absf(p.y)-110.))
+	return Vector2(path,bends)
+func _road_distance(p: Vector2) -> float:
+	var axes := _trail_axes(p).abs()
+	return minf(axes.x,axes.y)*.042
+
+
+func _gravel(p: Vector2, bank: float, coast_d: float) -> float:
+	# Every clipped line terminates on a continuous perimeter trail.
+	var rim := minf(bank-12.,village_distance(p)-21.)
+	var edge := minf(rim,coast_d-34.)
+	var path := minf(absf(edge)*.042,maxf(-edge*.042,_road_distance(p)))
+	if p.y >= FARM.y and p.y <= 532.:
+		path = minf(path,absf(p.x-FARM.x)*.042)
+	var bridge := bridge_offset(p)
+	path = minf(path,maxf(bridge.x,bridge.y-25.)*.042)
+	if p.y > 60. and p.y < 150.:
+		path = minf(path,minf(absf(p.x),absf(p.x-WEST))*.042)
+	return minf(path, park_distance(p) * .032)
 
 
 func _trail_distance(x: float, z: float) -> float:
-	return absf(_trail_noise.get_noise_2d(x, z))
-
+	var p := Vector2(x,z)
+	return _gravel(p,water_distance(p),inland(p))
 
 func surface_at(x: float, z: float) -> int:
-	return SURFACE_GRAVEL if _trail_distance(x, z) < 0.13 else SURFACE_GRASS
+	if highway_distance(Vector2(x,z)) <= LANE_EDGE:
+		return SURFACE_ASPHALT
+	if _trail_distance(x,z) < .13:
+		return SURFACE_GRAVEL
+	return SURFACE_SAND if sand_weight(Vector2(x,z)) >= .5 else SURFACE_GRASS
 
 
-func _build_chunk(coord: Vector2i) -> Node3D:
+func park_bend(x: float) -> float:
+	var weight := smoothstep(PARK_FAR,PARK_FAR+160.,x) * (1.-smoothstep(-875.,-670.,x))
+	return weight * (14.*sin(.013*x) + 5.*cos(.021*x))
+
+
+func park_distance(p: Vector2) -> float:
+	if p.x > 10. or p.x < PARK_FAR - 80. or p.y > 38. or p.y < -168.:
+		return 100.
+	var nearest := Vector2(clampf(p.x, PARK_FAR, PARK_NEAR), PARK_Z + park_bend(p.x))
+	var loop := absf(p.distance_to(nearest) - PARK_RADIUS)
+	var entry := Vector2(PARK_NEAR, PARK_Z + PARK_RADIUS)
+	return minf(loop, p.distance_to(Geometry2D.get_closest_point_to_segment(p, Vector2.ZERO, entry)))
+
+
+func _pick_ramp(coord: Vector2i) -> Ramp:
+	# Keep the approach clear on either side of the highway crossing.
+	if coord.y != -1 and coord.y != -2:
+		return null
+	var p := (Vector2(coord) + Vector2(.5,.5)) * CHUNK_SIZE
+	if p.x <= PARK_FAR or p.x >= PARK_NEAR or highway_distance(p) < 32.:
+		return null
+	p.y += park_bend(p.x)
+	if absf(p.y) + 10. > -p.x * tan(PARK_HALF_ANGLE) or inland(p) < 55.:
+		return null
+	var big := coord.y == -2 and coord.x % 2 == 0
+	var axis := Vector2(2.,park_bend(p.x+1.)-park_bend(p.x-1.))
+	return Ramp.new(p, axis, big)
+
+
+func near_big_jump(p: Vector2) -> bool:
+	for ramp: Ramp in _ramps.values():
+		if ramp.big and p.distance_squared_to(ramp.center) < 17. * 17.:
+			return true
+	return false
+
+
+func _clear_for_jump(point: Vector2, ramp: Ramp) -> bool:
+	return park_distance(point) < 9. or (ramp != null and point.distance_squared_to(ramp.center) < 144.)
+
+
+func _road_height_at(x: float, z: float) -> float:
+	return _deck_height(Vector2(x,z)) if on_bridge(Vector2(x,z)) else height_at(x,z)
+
+
+func riding_height(x: float, z: float) -> float:
+	var y := _road_height_at(x,z)
+	var point := Vector2(x, z)
+	for ramp: Ramp in _ramps.values():
+		if point.distance_squared_to(ramp.center) < 49.:
+			return y + ramp.lift(point)
+	return y
+
+
+func jump_speed(before: Vector3, after: Vector3, delta: float) -> float:
+	var point := Vector2(after.x, after.z)
+	for ramp: Ramp in _ramps.values():
+		if point.distance_squared_to(ramp.center) < 9.:
+			return ramp.launch_velocity(Vector2(before.x, before.z), point, delta)
+	return 0.
+
+
+func _build_chunk(coord: Vector2i, ramp: Ramp) -> Node3D:
 	var chunk := Node3D.new()
+	_unfinished = chunk
 	chunk.name = "Chunk_%d_%d" % [coord.x, coord.y]
 	var origin := Vector2(coord) * CHUNK_SIZE
 	chunk.position = Vector3(origin.x, 0.0, origin.y)
 
 	var surface := SurfaceTool.new()
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for z in range(0, CHUNK_SIZE, GRID_STEP):
-		for x in range(0, CHUNK_SIZE, GRID_STEP):
-			var a := _vertex(origin, x, z)
-			var b := _vertex(origin, x + GRID_STEP, z)
-			var c := _vertex(origin, x, z + GRID_STEP)
-			var d := _vertex(origin, x + GRID_STEP, z + GRID_STEP)
-			_triangle(surface, origin, a, b, c)
-			_triangle(surface, origin, b, d, c)
+	surface.set_custom_format(0,SurfaceTool.CUSTOM_RGBA8_UNORM)
+	if origin.x >= MOUNTAIN_START:
+		await _build_alpine_grid(surface,origin)
+	else:
+		for z in range(0, CHUNK_SIZE, GRID_STEP):
+			if _budget_used():
+				await _resume_build
+			for x in range(0, CHUNK_SIZE, GRID_STEP):
+				var a := _vertex(origin, x, z)
+				var b := _vertex(origin, x + GRID_STEP, z)
+				var c := _vertex(origin, x, z + GRID_STEP)
+				var d := _vertex(origin, x + GRID_STEP, z + GRID_STEP)
+				_triangle(surface, origin, a, b, c)
+				_triangle(surface, origin, b, d, c)
 
+	var arrays := surface.commit_to_arrays()
+	_add_water(chunk,arrays)
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
 	var ground := MeshInstance3D.new()
-	ground.mesh = surface.commit()
+	ground.mesh = mesh
 	ground.material_override = _terrain_material
 	chunk.add_child(ground)
-	_scatter(chunk, origin, coord)
-	add_child(chunk)
+	if ramp != null:
+		chunk.add_child(ramp.build(origin, height_at))
+	await _scatter(chunk, origin, coord, ramp)
 	return chunk
 
 
@@ -249,13 +745,58 @@ func _vertex(origin: Vector2, x: int, z: int) -> Vector3:
 	return Vector3(x, _height_sample(origin.x + x, origin.y + z), z)
 
 
+# Shared vertices and a one-cell border give matching smooth normals
+# on both sides of each streaming boundary.
+func _build_alpine_grid(surface: SurfaceTool, origin: Vector2) -> void:
+	var side := CHUNK_SIZE / ALPINE_STEP + 1
+	var stride := side+2
+	var heights := PackedFloat32Array()
+	heights.resize(stride*stride)
+	for z in stride:
+		if _budget_used():
+			await _resume_build
+		for x in stride:
+			heights[z*stride+x] = _height_sample(origin.x+(x-1)*ALPINE_STEP,origin.y+(z-1)*ALPINE_STEP)
+	for z in side:
+		if _budget_used():
+			await _resume_build
+		for x in side:
+			var k := (z+1)*stride+x+1
+			var p := origin+Vector2(x,z)*ALPINE_STEP
+			var normal := Vector3(heights[k-1]-heights[k+1],2.*ALPINE_STEP,heights[k-stride]-heights[k+stride])
+			surface.set_normal(normal.normalized())
+			surface.set_custom(0,Color(0,mountain_weight(p),0.))
+			surface.set_color(Color.WHITE)
+			var d := inland(p)
+			var bank := water_distance(p)
+			surface.set_uv2(Vector2(d,bank))
+			surface.set_uv(Vector2(_gravel(p,bank,d),.5+.8*_color_noise.get_noise_2d(p.x,p.y)))
+			surface.add_vertex(Vector3(x*ALPINE_STEP,heights[k],z*ALPINE_STEP))
+			if x > 0 and z > 0:
+				var i := z*side+x
+				for index in [i-side-1,i-side,i-1,i-side,i,i-1]:
+					surface.add_index(index)
+
 func _triangle(surface: SurfaceTool, origin: Vector2, a: Vector3, b: Vector3, c: Vector3) -> void:
 	var normal := (c - a).cross(b - a).normalized()
 	for point in [a, b, c]:
 		surface.set_normal(normal)
 		var world := origin + Vector2(point.x, point.z)
-		# Interpolate signed distance so the trail remains continuous across zero.
-		surface.set_uv(Vector2(_trail_noise.get_noise_2d(world.x, world.y),
+		var bank := water_distance(world)
+		var coast_d := inland(world)
+		var dirt := 1. - smoothstep(3., 5., park_distance(world))
+		surface.set_custom(0,Color(sand_weight(world),mountain_weight(world),field_weight(world),dirt))
+		surface.set_uv2(Vector2(coast_d, bank))
+		var axes := highway_axes(world)
+		var limits := Vector2(maxf(maxf(-470.-world.y,world.y-530.),17.5-absf(world.y-150.)),absf(world.x)-600.)
+		# Suppress false centre lines where the nearest road changes.
+		if absf(axes.x) > 15.:
+			limits.x = 10.
+		if absf(axes.y) > 15.:
+			limits.y = 10.
+		surface.set_color(Color(clampf(.5+axes.x/20.,0.,1.),clampf(.5+axes.y/20.,0.,1.),
+			clampf(limits.x/10.,0.,1.),clampf(limits.y/10.,0.,1.)))
+		surface.set_uv(Vector2(_gravel(world,bank,coast_d),
 			.5 + .8 * _color_noise.get_noise_2d(world.x, world.y)))
 		surface.add_vertex(point)
 
@@ -297,25 +838,30 @@ func _push_xform(dict: Dictionary, key: String, xform: Transform3D) -> void:
 	dict[key] = arr
 
 
-func _scatter(chunk: Node3D, origin: Vector2, coord: Vector2i) -> void:
+func _scatter(chunk: Node3D, origin: Vector2, coord: Vector2i, ramp: Ramp) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(coord)
 	var trees: Dictionary = {}
 	var bushes: Dictionary = {}
 	var rocks: Array[Transform3D] = []
+	var sandstone: Array[Transform3D] = []
+	var cacti: Array[Transform3D] = []
 	var logs: Array[Transform3D] = []
 	var stems: Array[Transform3D] = []
 	var caps: Array[Transform3D] = []
 	var flowers: Array[Transform3D] = []
 	var grass: Array[Transform3D] = []
+	var reeds: Array[Transform3D] = []
 
 	# Jittered grid of many different tree species; kept clear of the spawn and
 	# thinned right next to the path so the trail stays ridable.
 	for z in range(3, CHUNK_SIZE, 6):
+		if _budget_used():
+			await _resume_build
 		for x in range(3, CHUNK_SIZE, 6):
 			var local := Vector2(x + rng.randf_range(-2.4, 2.4), z + rng.randf_range(-2.4, 2.4))
 			var world := origin + local
-			if world.length_squared() < 100.0 or _in_lake(world.x, world.y, 2.0):
+			if field_weight(world) > .3 or inland(world) < 42. or world.length_squared() < 100.0 or _clear_for_jump(world, ramp) or _reserved(world.x, world.y, 2.0):
 				continue
 			if rng.randf() < 0.15:
 				continue
@@ -324,6 +870,24 @@ func _scatter(chunk: Node3D, origin: Vector2, coord: Vector2i) -> void:
 			var yaw := Basis(Vector3.UP, rng.randf_range(0.0, TAU))
 			if trail < 0.16:
 				continue
+			var sand := sand_weight(world)
+			if sand > 0. and rng.randf() < sand:
+				if sand > .8 and trail > .22 and rng.randf() < .017:
+					var size := rng.randf_range(.62,1.28)
+					cacti.append(Transform3D(yaw.scaled(Vector3.ONE*size),pos))
+					_add_tree_collider(chunk,pos,size)
+				elif rng.randf() < .045:
+					_push_xform(bushes,"heather",Transform3D(yaw.scaled(Vector3.ONE*.65),pos))
+				continue
+			var alpine := mountain_weight(world)
+			if alpine > .1:
+				if rng.randf() < alpine*smoothstep(12.,42.,pos.y) or rng.randf() < .72*alpine:
+					continue
+				if alpine > .5:
+					var conifer := "fir" if rng.randf() < .5 else "spruce"
+					_push_xform(trees,conifer,Transform3D(yaw,pos))
+					_add_tree_collider(chunk,pos,1.)
+					continue
 			if trail < 0.23:
 				if rng.randf() < 0.5:
 					continue
@@ -339,11 +903,22 @@ func _scatter(chunk: Node3D, origin: Vector2, coord: Vector2i) -> void:
 	for i in range(40):
 		var local := Vector2(rng.randf_range(1.0, 63.0), rng.randf_range(1.0, 63.0))
 		var world := origin + local
-		if world.length_squared() < 81.0 or _in_lake(world.x, world.y, 2.0):
+		if field_weight(world) > .3 or inland(world) < 42. or world.length_squared() < 81.0 or _clear_for_jump(world, ramp) or _reserved(world.x, world.y, 2.0):
 			continue
 		var pos := Vector3(local.x, height_at(world.x, world.y), local.y)
 		var yaw := Basis(Vector3.UP, rng.randf_range(0.0, TAU))
 		var on_trail := surface_at(world.x, world.y) == SURFACE_GRAVEL
+		var sand := sand_weight(world)
+		if sand > 0. and rng.randf() < sand:
+			if i % 4 == 0 and _trail_distance(world.x,world.y) > .23:
+				var scale_x := rng.randf_range(.35,2.1)
+				sandstone.append(Transform3D(yaw.scaled_local(Vector3(scale_x,scale_x*.8,scale_x*.68)),pos))
+				var stone := SphereShape3D.new()
+				stone.radius = scale_x*.67
+				_add_obstacle(chunk,Transform3D(Basis.IDENTITY,pos),stone)
+			continue
+		if pos.y > 35. and mountain_weight(world) > .5:
+			continue
 		match i % 3:
 			0:
 				var radius := rng.randf_range(0.20, 0.45)
@@ -367,14 +942,26 @@ func _scatter(chunk: Node3D, origin: Vector2, coord: Vector2i) -> void:
 
 	# Dense grass across the meadow, but almost none on the bare gravel trail.
 	for i in range(GRASS_PER_CHUNK):
+		if i % 32 == 0 and _budget_used():
+			await _resume_build
 		var local := Vector2(rng.randf_range(0.0, 63.0), rng.randf_range(0.0, 63.0))
 		var world := origin + local
-		if _in_lake(world.x, world.y) or _trail_distance(world.x, world.y) < .135:
+		if i % 2 == 0:
+			var bank := water_distance(world)
+			if bank > -.5 and bank < 2.2 and bridge_offset(world).x > 5. and inland(world) > 40. and _color_noise.get_noise_2d(world.x,world.y) > -.1:
+				var root := Vector3(local.x,height_at(world.x,world.y)-.09,local.y)
+				reeds.append(Transform3D(Basis(Vector3.UP,i*2.4),root))
+		var sand := sand_weight(world)
+		if sand > 0. and rng.randf() < sand:
+			continue
+		if field_weight(world) > .3 or inland(world) < 20. or _reserved(world.x, world.y) or _trail_distance(world.x, world.y) < .135:
 			continue
 		if rng.randf() < 0.1:
 			continue
 		var pos := Vector3(local.x, height_at(world.x, world.y) + 0.02, local.y)
 		var yaw := Basis(Vector3.UP, rng.randf_range(0.0, TAU))
+		if pos.y > 41. and mountain_weight(world) > .5:
+			continue
 		if i % 13 == 0:
 			flowers.append(Transform3D(yaw, pos))
 		grass.append(Transform3D(yaw.scaled(Vector3.ONE * rng.randf_range(0.8, 1.5)), pos))
@@ -385,10 +972,14 @@ func _scatter(chunk: Node3D, origin: Vector2, coord: Vector2i) -> void:
 		_add_instances(chunk, _plants[species], bushes[species])
 	_add_instances(chunk, _plants["flowers"], flowers, false)
 	_add_instances(chunk, _rock, rocks)
+	_add_instances(chunk, _sandstone, sandstone)
+	_add_instances(chunk, _plants["cactus"], cacti)
+	await _plant_fields(chunk,origin)
 	_add_instances(chunk, _log, logs)
 	_add_instances(chunk, _mushroom_stem, stems)
 	_add_instances(chunk, _mushroom_cap, caps)
 	_add_instances(chunk, _grass_mesh, grass, false)
+	_add_instances(chunk, _plants["reeds"], reeds, false)
 
 
 func _add_instances(chunk: Node3D, mesh: Mesh, transforms: Array, cast_shadow: bool = true) -> void:
@@ -428,3 +1019,178 @@ func _prop_material(color: Color) -> StandardMaterial3D:
 	material.albedo_color = color
 	material.roughness = 1.0
 	return material
+
+
+# Copy only triangles intersecting the basin, with identical shoreline edges.
+func _add_water(chunk: Node3D, arrays: Array) -> void:
+	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var banks: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV2]
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var wet := false
+	var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX] if arrays[Mesh.ARRAY_INDEX] != null else PackedInt32Array()
+	var indexed := not indices.is_empty()
+	for i in range(0,indices.size() if indexed else vertices.size(),3):
+		var a := indices[i] if indexed else i
+		var b := indices[i+1] if indexed else i+1
+		var c := indices[i+2] if indexed else i+2
+		if minf(banks[a].y,minf(banks[b].y,banks[c].y)) >= 0.:
+			continue
+		wet = true
+		for j: int in [a,b,c]:
+			var v := vertices[j]
+			st.set_uv(banks[j])
+			st.set_normal(Vector3.UP)
+			st.add_vertex(Vector3(v.x,_water_level(banks[j].x),v.z))
+	if wet:
+		var water := MeshInstance3D.new()
+		water.mesh = st.commit()
+		water.material_override = _water_material
+		water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		chunk.add_child(water)
+
+
+func _block(parent: Node3D, pos: Vector3, size: Vector3, tint: String, solid := false) -> void:
+	var part := MeshInstance3D.new()
+	var box := BoxMesh.new()
+	box.size = size
+	box.material = _prop_material(Color(tint))
+	part.mesh = box
+	part.position = pos
+	parent.add_child(part)
+	if solid:
+		var shape := BoxShape3D.new()
+		shape.size = size
+		_add_obstacle(parent,Transform3D(Basis.IDENTITY,pos),shape)
+
+
+func _build_landmarks() -> void:
+	_build_farm()
+	for point in rivers.bridges:
+		var bridge := Node3D.new()
+		bridge.position = Vector3(point.x,_deck_height(point),point.y)
+		add_child(bridge)
+		_block(bridge,Vector3(0,-.17,0),Vector3(6,.3,28),"694633")
+		for plank in 40:
+			_block(bridge,Vector3(0,-.04,plank*.7-13.65),Vector3(6,.08,.69),
+				"c59562" if plank%3 else "b78655")
+		for side: int in [-1,1]:
+			for z in range(-12,13,4):
+				_block(bridge,Vector3(side*2.85,-1,z),Vector3(.26,4.4,.26),"694633")
+			_block(bridge,Vector3(side*2.85,1,0),Vector3(.19,.18,27),"93613c",true)
+			_block(bridge,Vector3(side*2.85,.48,0),Vector3(.12,.12,27),"825535")
+	_build_village(0.)
+	_build_village(WEST)
+
+
+func _build_village(center_x: float) -> void:
+	for side: int in [-1,1]:
+		for i in 3:
+			var house := Node3D.new()
+			house.position = Vector3(center_x+side*12,DECK,VILLAGE.y+(i-1)*16)
+			house.rotation.y = -side*PI*.5
+			add_child(house)
+			_block(house,Vector3(0,1.8,0),Vector3(8,3.8,7),["e7c491","bc7954","ecdfa9"][(i+side+3+int(center_x != 0.))%3],true)
+			_block(house,Vector3(0,.18,0),Vector3(8.2,.4,7.2),"71685e")
+			var roof := MeshInstance3D.new()
+			var prism := PrismMesh.new()
+			prism.size = Vector3(9.4,2.7,8.3)
+			prism.material = _prop_material(Color("994837" if i != 1 else "385664"))
+			roof.mesh = prism
+			roof.position.y = 5.
+			house.add_child(roof)
+			_block(house,Vector3(2,5,-2),Vector3(.8,3,.8),"814739")
+			_block(house,Vector3(0,1.2,3.59),Vector3(1.4,2.4,.22),"573827")
+			for x in [-2.5,2.5]:
+				_block(house,Vector3(x,2,3.54),Vector3(1.7,1.6,.15),"fff2d6")
+				for pane in [-.36,.36]:
+					_block(house,Vector3(x+pane,2,3.63),Vector3(.63,1.3,.06),"416476")
+
+func _plant_fields(chunk: Node3D, origin: Vector2) -> void:
+	if field_weight(origin+Vector2(32,32)) == 0.:
+		return
+	var wheat: Array[Transform3D] = []
+	var crops: Array[Transform3D] = []
+	for x in CHUNK_SIZE:
+		if _budget_used():
+			await _resume_build
+		for z in CHUNK_SIZE:
+			var p := origin+Vector2(x+.4,z)
+			if field_weight(p)<.33 or p.distance_squared_to(FARM)<729.:
+				continue
+			if highway_distance(p)<5. or _trail_distance(p.x,p.y)<.2 or water_distance(p)<4.:
+				continue
+			var pose := Transform3D(Basis.IDENTITY,Vector3(x+.4,height_at(p.x,p.y),z))
+			if field_grain(p):
+				wheat.append(pose)
+			else:
+				crops.append(pose)
+	_add_instances(chunk,_plants["wheat"],wheat,false)
+	_add_instances(chunk,_plants["crop"],crops,false)
+
+
+func _farm_round(parent: Node3D, pos: Vector3, radius: float, h: float, top: float, tint: String) -> void:
+	var part := MeshInstance3D.new()
+	var shape := CylinderMesh.new()
+	shape.bottom_radius = radius
+	shape.top_radius = top
+	shape.height = h
+	shape.radial_segments = 16
+	shape.material = _prop_material(Color(tint))
+	part.mesh = shape
+	part.position = pos
+	parent.add_child(part)
+
+
+func _build_farm() -> void:
+	var yard := Node3D.new()
+	yard.name = "Farm"
+	yard.position = Vector3(FARM.x,2.,FARM.y)
+	add_child(yard)
+	for barn in [true,false]:
+		var house := Node3D.new()
+		yard.add_child(house)
+		house.position = Vector3(0,0,-8) if barn else Vector3(15,0,4)
+		var h := 6. if barn else 3.6
+		var w := 14. if barn else 9.
+		var depth := 15. if barn else 8.
+		_block(house,Vector3(0,h*.5-.1,0),Vector3(w,h+.2,depth),"b33d2c" if barn else "ffe4b2",true)
+		var roof := MeshInstance3D.new()
+		var prism := PrismMesh.new()
+		prism.size = Vector3(w+1.,h*.65,depth+1.)
+		prism.material = _prop_material(Color("364956" if barn else "96402a"))
+		roof.mesh = prism
+		roof.position.y = h*1.325-.05
+		house.add_child(roof)
+		var front := depth*.5+.07
+		_block(house,Vector3(0,h*.35,front),Vector3(w*.39,h*.7,.2),"572f21")
+		for side in [-1,1]:
+			_block(house,Vector3(side*w*.2,h*.35,front+.1),Vector3(.19,h*.7,.15),"ffefce")
+			_block(house,Vector3(side*w*.49,h*.5,front),Vector3(.24,h,.2),"ffefce")
+			_block(house,Vector3(side*w*.35,h*.55,front),Vector3(1.45,1.35,.2),"314956")
+			if barn:
+				_block(house,Vector3(0,2.1,front+.17),Vector3(6.7,.17,.1),"ffefce")
+				house.get_child(-1).rotation.z = side*.64
+		_block(house,Vector3(0,h*.72,front+.1),Vector3(w*.42,.23,.22),"ffefce")
+		_block(house,Vector3(0,h,front),Vector3(w,.23,.22),"ffefce")
+	var silo := Vector3(-12,0,-9)
+	_farm_round(yard,silo+Vector3.UP*6.,3.,12.,3.,"a5b6b9")
+	_farm_round(yard,silo+Vector3.UP*13.,3.3,2.,.15,"4e616b")
+	for i in 6:
+		_farm_round(yard,silo+Vector3.UP*(1.+i*2.),3.04,.13,3.04,"516674")
+	var cylinder := CylinderShape3D.new()
+	cylinder.radius = 3.
+	cylinder.height = 12.
+	_add_obstacle(yard,Transform3D(Basis.IDENTITY,silo+Vector3.UP*6.),cylinder)
+	for i in 5:
+		var hay := Vector3(-12+(i%3)*3.,.75+1.5*(i/3),5)
+		if i>=3:
+			hay.x+=1.5
+		_block(yard,hay,Vector3(2.94,1.48,2.),"dfa33e",true)
+		for side in [-1,1]:
+			_block(yard,hay+Vector3.RIGHT*side*.92,Vector3(.1,1.51,2.03),"916635")
+	for side in [-1,1]:
+		for i in 6:
+			_block(yard,Vector3(side*(5+i*2),.65,15),Vector3(.17,1.3,.17),"825035")
+		for h in [.45,1.]:
+			_block(yard,Vector3(side*10,h,15),Vector3(10.,.15,.12),"b0784a",true)
