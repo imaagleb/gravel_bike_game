@@ -41,7 +41,7 @@ Little-endian, 12 bytes, no padding (`struct '<ffI'`):
 ## FTMS command
 
 `Set Indoor Bike Simulation Parameters` (Op Code `0x11`) written to the Fitness
-Machine Control Point `0x2AD9` with `response=False`:
+Machine Control Point `0x2AD9` after requesting control:
 
 ```
 [0x11][wind u16][grade i16][crr u8][cw u8]
@@ -49,8 +49,10 @@ Machine Control Point `0x2AD9` with `response=False`:
 
 - grade is clamped to **+/- 6 %** (the T110's limit)
 - written at most **10 Hz** (the game already throttles to 5 Hz)
-- `response=False` because the T110 frequently does **not** acknowledge FTMS
-  writes — waiting for a reply would only cause timeouts.
+- GATT writes follow the characteristic properties. A matching FTMS success
+  indication confirms the command. Missing acknowledgements are shown as
+  unconfirmed in the ride HUD.
+- One second without road data resets the requested grade to zero.
 
 The script auto-reconnects: it keeps scanning until it finds the trainer, and
 reconnects if the BLE link drops.

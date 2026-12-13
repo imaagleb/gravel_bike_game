@@ -13,7 +13,7 @@ func _ready() -> void:
 	add_child(_label)
 
 
-func refresh(kmh: float, grad_pct: float, surface_id: int, elevation: float, names: Array) -> void:
+func refresh(kmh: float, grad_pct: float, surface_id: int, elevation: float, names: Array, load_status := "") -> void:
 	var surface := "?"
 	if surface_id >= 0 and surface_id < names.size():
 		surface = names[surface_id]
@@ -27,3 +27,5 @@ func refresh(kmh: float, grad_pct: float, surface_id: int, elevation: float, nam
 	_label.text = "Speed:   %5.1f km/h\nGrade:   %+5.1f %%  (%s)\nSurface: %s\nElevation: %6.1f m\n\nSteer: A / D  or  handlebar tilt    Jump: Space / BOOT" % [
 		kmh, grad_pct, arrow, surface, elevation,
 	]
+	if not load_status.is_empty():
+		_label.text += "\nT110 · " + load_status

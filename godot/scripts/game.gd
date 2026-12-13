@@ -27,7 +27,7 @@ const SKY_SHADER := """
 shader_type sky;
 
 uniform sampler2D cloud_noise : repeat_enable, filter_linear_mipmap;
-uniform vec3 top_color : source_color = vec3(0.10, 0.34, 0.72);
+uniform vec3 top_color : source_color = vec3(0.06, 0.48, 0.83);
 uniform vec3 horizon_color : source_color = vec3(0.80, 0.90, 0.99);
 uniform vec3 cloud_color : source_color = vec3(1.0, 1.0, 1.0);
 uniform vec3 cloud_shadow_color : source_color = vec3(0.66, 0.72, 0.83);
@@ -37,6 +37,10 @@ uniform float cloud_coverage : hint_range(0.0, 1.0) = 0.46;
 uniform float cloud_softness : hint_range(0.01, 1.0) = 0.25;
 uniform float sun_disc_size : hint_range(0.0, 0.1) = 0.02;
 uniform float sun_glow : hint_range(0.0, 2.0) = 0.8;
+
+float ridge(float x) {
+	return abs(fract(x) * 2.0 - 1.0);
+}
 
 void sky() {
 	// Sky gradient: bright near the horizon, deep blue at the zenith.
@@ -54,8 +58,8 @@ void sky() {
 		+ textureLod(cloud_noise, uv, 0.0).r * 0.30
 		+ textureLod(cloud_noise, uv * 2.1, 0.0).r * 0.15;
 
-	float clouds = smoothstep(cloud_coverage, cloud_coverage + cloud_softness, n);
-	clouds *= smoothstep(-0.05, 0.12, up);   // only fade right at the horizon
+	float clouds = smoothstep(cloud_coverage, cloud_coverage + .045, n);
+	clouds *= smoothstep(.13, .32, up);   // only fade right at the horizon
 	vec3 cloud_col = mix(cloud_shadow_color, cloud_color,
 		clamp((n - cloud_coverage) / cloud_softness, 0.0, 1.0));
 
@@ -69,6 +73,16 @@ void sky() {
 	float occl = mix(1.0, 0.30, clouds);                    // clouds dim the sun
 
 	COLOR = mix(base, cloud_col, clouds) + (disc + glow) * sun_tint * occl;
+
+	// Angular ridges wrap seamlessly around the horizon.
+	float az = atan(EYEDIR.x, EYEDIR.z) / 6.2831853;
+	float peak = .072 + .088 * ridge(az * 4. + .09) + .16 * ridge(az * 11. + .18) + .048 * ridge(az * 37.);
+	float snow = .227 + .054 * ridge(az * 29. + .4);
+	vec3 rock = mix(vec3(.30,.54,.67), vec3(.44,.67,.78), step(.5, fract(az * 11. + .18)));
+	vec3 summit = mix(rock, vec3(.88,.96,1.), smoothstep(snow, snow+.003, up));
+	COLOR = mix(summit, COLOR, smoothstep(peak, peak+.003, up));
+	float foothill = .057 + .088 * ridge(az * 8.) + .03 * ridge(az * 24. + .45);
+	COLOR = mix(vec3(.32,.55,.63), COLOR, smoothstep(foothill, foothill+.003, up));
 }
 """
 
@@ -78,6 +92,7 @@ var terrain
 var bike
 var cam: Camera3D
 var hud
+var _trainer_ride := false
 var udp := PacketPeerUDP.new()
 var _send_timer := 0.0
 
@@ -112,6 +127,10 @@ func _ready() -> void:
 	_setup_pause_menu()
 
 	_setup_udp()
+	_trainer_ride = Trainer.active
+	if _trainer_ride:
+		bike.speed = Trainer.speed_mps()
+		bike.cadence = Trainer.rpm
 
 
 func _process(delta: float) -> void:
@@ -177,13 +196,15 @@ func _setup_world() -> void:
 	var sky := Sky.new()
 	sky.sky_material = _make_cloud_sky()
 	env.sky = sky
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.tonemap_mode = Environment.TONE_MAPPER_ACES
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color("d1ebfa")
+	env.ambient_light_energy = .58
+	env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
 	env.fog_enabled = true
 	env.fog_mode = Environment.FOG_MODE_DEPTH
-	env.fog_light_color = Color(0.80, 0.90, 1.0)
-	env.fog_depth_begin = 150.0
-	env.fog_depth_end = 1100.0
+	env.fog_light_color = Color(.58, .77, .87)
+	env.fog_depth_begin = 28.0
+	env.fog_depth_end = 102.0
 	env.fog_depth_curve = 1.0
 	# Keep the haze on the distant terrain but off the sky dome: with the default
 	# 1.0 the sky background is painted solid fog colour and the sun + clouds
@@ -198,7 +219,7 @@ func _setup_world() -> void:
 	sun.rotation = Vector3(deg_to_rad(-45), deg_to_rad(-40), 0)
 	sun.shadow_enabled = true
 	sun.light_angular_distance = 1.0
-	sun.light_energy = 1.35
+	sun.light_energy = .72
 	sun.light_color = Color(1.0, 0.97, 0.90)
 	add_child(sun)
 
@@ -208,7 +229,7 @@ func _make_cloud_sky() -> ShaderMaterial:
 	var noise := FastNoiseLite.new()
 	noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
 	noise.frequency = 0.010
-	noise.fractal_octaves = 6
+	noise.fractal_octaves = 2
 	noise.fractal_gain = 0.5
 
 	var tex := NoiseTexture2D.new()
@@ -306,6 +327,7 @@ func _toggle_pause() -> void:
 	_paused = not _paused
 	_pause_menu.visible = _paused
 	if _paused:
+		_clear_grade()
 		if bike:
 			bike.speed = 0.0
 			bike.velocity = Vector3.ZERO
@@ -326,6 +348,10 @@ func _quit_game() -> void:
 
 # --- Per-frame logic --------------------------------------------------------
 func _update_speed(delta: float) -> void:
+	if _trainer_ride:
+		bike.speed = Trainer.speed_mps()
+		bike.cadence = Trainer.rpm
+		return
 	var fwd: Vector3 = bike.forward_dir()
 	var x: float = bike.global_position.x
 	var z: float = bike.global_position.z
@@ -342,7 +368,7 @@ func _update_speed(delta: float) -> void:
 func _update_camera(delta: float) -> void:
 	# Chase camera: sits behind the bike and orbits with the mouse.
 	var cam_angle: float = bike.heading + _cam_yaw
-	var dist := 8.0
+	var dist := 6.3
 	var y := sin(_cam_pitch) * dist
 	var horiz := cos(_cam_pitch) * dist
 	# Behind the bike = opposite of its forward direction.
@@ -353,7 +379,27 @@ func _update_camera(delta: float) -> void:
 	desired.y = maxf(desired.y, terrain.height_at(desired.x, desired.z) + CAMERA_CLEARANCE)
 	cam.global_position = cam.global_position.lerp(desired, clampf(delta * 6.0, 0.0, 1.0))
 	cam.global_position.y = maxf(cam.global_position.y, terrain.height_at(cam.global_position.x, cam.global_position.z) + CAMERA_CLEARANCE)
-	cam.look_at(bike.global_position + Vector3(0, 1.2, 0), Vector3.UP)
+	# A steep bank can obscure the rider even when the camera itself is clear.
+	var focus: Vector3 = bike.global_position + Vector3.UP * 1.2
+	for i in range(1, 8):
+		var t := i / 8.0
+		var point := focus.lerp(cam.global_position, t)
+		var clearance: float = terrain.height_at(point.x, point.z) + .42
+		if point.y < clearance:
+			cam.global_position.y += (clearance - point.y) / t
+	cam.look_at(focus, Vector3.UP)
+
+
+func _exit_tree() -> void:
+	_clear_grade()
+
+
+func _clear_grade() -> void:
+	if udp.is_socket_connected():
+		var flat := PackedByteArray()
+		flat.resize(12)
+		flat.fill(0)
+		udp.put_packet(flat)
 
 
 func _update_udp(delta: float) -> void:
@@ -378,7 +424,8 @@ func _update_udp(delta: float) -> void:
 	buf.encode_u32(8, sid)
 	udp.put_packet(buf)
 
-	hud.refresh(kmh, grad_pct, sid, bike.global_position.y, SURFACE_NAMES)
+	var load_status := Trainer.resistance_status() if _trainer_ride else ""
+	hud.refresh(kmh, grad_pct, sid, bike.global_position.y, SURFACE_NAMES, load_status)
 
 
 func _check_reset() -> void:

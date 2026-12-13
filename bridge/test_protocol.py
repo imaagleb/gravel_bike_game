@@ -9,6 +9,7 @@ import struct
 
 from bridge import (
     BikeState,
+    send_loop,
     MAX_GRADE_PCT,
     OP_SET_SIM_PARAMS,
     _UDPProtocol,
@@ -58,13 +59,80 @@ def test_udp_receive() -> None:
             transport.close()
             sock.close()
         assert abs(state.grade - 4.5) < 1e-4, state.grade
-        assert state.surface == 1 and state.dirty
+        assert state.surface == 1 and state.last_road > 0
         print("UDP receive OK:", state.grade, state.speed, state.surface)
 
     asyncio.run(scenario())
 
 
+def test_speed():
+    state = BikeState()
+    state.on_bike_data(None, b"\x00")
+    assert state.kmh is None
+    state.on_bike_data(None, struct.pack("<HHH", 4, 2345, 180))
+    state.on_bike_data(None, struct.pack("<HH", 1, 150))
+    assert state.kmh == 23.45 and state.rpm == 90
+    state.on_bike_data(None, struct.pack("<HHH", 7, 1000, 155))
+    assert state.rpm == 77.5 and state.kmh == 23.45
+    state.on_bike_data(None, struct.pack("<HH", 5, 0))
+    assert state.rpm == 0
+    state.sample_time -= 4
+    assert b'"kmh": null' in state.snapshot()
+    state.on_bike_data(None, bytes(4))
+    assert state.kmh == 0
+
+
+class FakeTrainer:
+    properties = ["write", "indicate"]
+    is_connected = True
+
+    def __init__(self):
+        self.services = self
+        self.commands = []
+        self.deny_once = True
+
+    def get_characteristic(self, uuid):
+        return self
+
+    async def start_notify(self, char, callback):
+        self.notify = callback
+
+    async def write_gatt_char(self, char, packet, response):
+        assert response
+        self.commands.append(packet)
+        result = 1
+        if packet[0] == OP_SET_SIM_PARAMS and self.deny_once:
+            self.deny_once = False
+            result = 5
+        self.notify(self, bytes([0x80, packet[0], result]))
+
+
+async def test_resistance():
+    client = FakeTrainer()
+    state = BikeState()
+    task = asyncio.create_task(send_loop(client, state))
+    try:
+        for i in range(35):
+            state.update(9.0, 20, 1)
+            await asyncio.sleep(.05)
+            if state.control == "confirmed":
+                break
+        assert state.sent_grade == 6 and state.control == "confirmed"
+        assert client.commands.count(bytes([0])) == 2
+        state.update(-3.75, 22, 1)
+        await asyncio.sleep(.25)
+        assert client.commands[-1] == build_sim_packet(-3.75)
+        await asyncio.sleep(1)
+        assert client.commands[-1] == build_sim_packet(0)
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+    print("Resistance, control recovery and timeout OK")
+
+
 if __name__ == "__main__":
+    asyncio.run(test_resistance())
+    test_speed()
     test_sim_packet()
     test_clamping()
     test_udp_format()

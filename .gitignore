@@ -1,4 +1,6 @@
 /bridge/build/
+/build/
+/bridge/__pycache__/
 /bridge/dist/
 /*.log
 /_*.txt

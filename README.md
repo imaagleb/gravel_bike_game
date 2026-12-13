@@ -14,6 +14,16 @@ handlebars.
 
 ## How it works
 
+On Windows, enable Bluetooth, power up the T110 and close other trainer
+apps. Choose **Подключить Magene T110** in the menu, pedal to check the
+speed, then choose **Играть**. Keep `bridge.exe` beside the exported game.
+The menu starts it automatically. Starting a ride without connecting
+keeps the simulated speed model.
+
+The game polls the bridge on localhost port 5005 for connection status
+and FTMS Indoor Bike Data speed. After three seconds without a speed
+sample the bike stops until telemetry resumes.
+
 Three small programs pass data down a chain:
 
 ```

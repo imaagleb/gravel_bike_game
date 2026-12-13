@@ -6,23 +6,14 @@ const GRID_STEP := 2
 const CHUNK_RADIUS := 1
 const PROFILE_HALF_LENGTH := 96.0
 const HILL_AMPLITUDE := 14.0
-const VEGETATION_SCENE := preload("res://models/trees/gravel_rally_forest/scene.gltf")
-const VEGETATION_SEASON := "Summer"    # selects the summer foliage group of the pack
-
-# Which species of the tree pack act as full-size trees vs. low roadside scrub.
-const BIG_TREES := [
-	"Tall black pine", "Poplar", "Plane", "Beech", "Birch", "Oak", "Locust",
-	"Walnut", "Cypress", "Pine", "Black pine", "Plantation pine", "Hedge cypress",
-	"Hornbeam", "Willow", "Fruit tree", "Bare locust", "Bare oak", "Dead pine",
-]
-const BUSHES := [
-	"Sapling", "Hazel", "Thicket", "Bush", "Juniper", "Broom", "Scrub", "Bramble",
-]
+const Woodland := preload("res://scripts/woodland.gd")
+const BIG_TREES := ["fir", "spruce", "fir", "oak", "birch", "oak", "spruce", "maple"]
+const BUSHES := ["bush", "heather"]
 
 const GRASS_PER_CHUNK := 3000          # grass tufts scattered across every chunk
 
 # A single hand-placed lake: the terrain is carved into a bowl here and a
-# translucent water disc fills it. The water level is derived from the lake rim
+# turquoise water disc fills it. The water level is derived from the lake rim
 # so the whole shoreline always sits above the surface.
 const LAKE_CENTER := Vector2(46.0, 84.0)
 const LAKE_RADIUS := 34.0
@@ -44,8 +35,8 @@ var _trail_noise := FastNoiseLite.new()
 var _color_noise := FastNoiseLite.new()
 var _chunks: Dictionary[Vector2i, Node3D] = {}
 var _center := Vector2i(2147483647, 2147483647)
-var _terrain_material := StandardMaterial3D.new()
-var _plants: Dictionary[String, Array] = {}
+var _terrain_material := ShaderMaterial.new()
+var _plants: Dictionary[String, Mesh] = {}
 var _grass_mesh: ArrayMesh
 var _grass_material := StandardMaterial3D.new()
 var _rock := SphereMesh.new()
@@ -74,9 +65,11 @@ func _init() -> void:
 
 
 func _ready() -> void:
-	_terrain_material.vertex_color_use_as_albedo = true
-	_terrain_material.roughness = 1.0
-	_load_vegetation()
+	_terrain_material.shader = preload("res://scripts/meadow.gdshader")
+	var woodland := Woodland.new()
+	for kind in BIG_TREES + BUSHES + ["flowers"]:
+		if not _plants.has(kind):
+			_plants[kind] = woodland.build(kind)
 
 	_rock.radius = 1.0
 	_rock.height = 1.45
@@ -102,6 +95,7 @@ func _ready() -> void:
 	# Grass: one generated tuft mesh, scattered hundreds of times per chunk and
 	# drawn without shadow casting to keep the meadow cheap.
 	_grass_material.vertex_color_use_as_albedo = true
+	_grass_material.vertex_color_is_srgb = true
 	_grass_material.roughness = 1.0
 	_grass_material.cull_mode = BaseMaterial3D.CULL_DISABLED
 	_grass_mesh = _build_grass_mesh()
@@ -196,7 +190,7 @@ func _carve_lake(x: float, z: float, base: float) -> float:
 	return lerpf(bowl, base, smoothstep(0.78, 1.0, t))
 
 
-# Builds the translucent water surface disc, placed once at world level.
+# Builds the turquoise water surface disc, placed once at world level.
 func _setup_lake() -> void:
 	var water := MeshInstance3D.new()
 	var disc := CylinderMesh.new()
@@ -208,13 +202,9 @@ func _setup_lake() -> void:
 	water.mesh = disc
 	water.position = Vector3(LAKE_CENTER.x, _water_level, LAKE_CENTER.y)
 
-	var water_mat := StandardMaterial3D.new()
-	water_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	water_mat.albedo_color = Color(0.09, 0.33, 0.54, 0.72)
-	water_mat.roughness = 0.06
-	water_mat.metallic = 0.20
-	water_mat.metallic_specular = 0.65
-	water_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var water_mat := ShaderMaterial.new()
+	water_mat.shader = preload("res://scripts/lake.gdshader")
+	water_mat.set_shader_parameter("radius", LAKE_RADIUS)
 	water.material_override = water_mat
 	water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(water)
@@ -227,15 +217,6 @@ func _trail_distance(x: float, z: float) -> float:
 
 func surface_at(x: float, z: float) -> int:
 	return SURFACE_GRAVEL if _trail_distance(x, z) < 0.13 else SURFACE_GRASS
-
-
-func _color_at(x: float, z: float, height: float) -> Color:
-	var variation := clampf(_color_noise.get_noise_2d(x, z) * 0.8 + 0.5, 0.0, 1.0)
-	var grass := Color("#556b32").lerp(Color("#9ca45c"), variation)
-	var sand := Color("#b49b6e").lerp(Color("#c7ab7c"), variation)
-	var ground := grass.lerp(sand, 1.0 - smoothstep(-9.0, -4.0, height))
-	var trail := Color("#8b6948").lerp(Color("#c0a173"), variation)
-	return trail.lerp(ground, smoothstep(0.09, 0.18, _trail_distance(x, z)))
 
 
 func _build_chunk(coord: Vector2i) -> Node3D:
@@ -272,57 +253,11 @@ func _triangle(surface: SurfaceTool, origin: Vector2, a: Vector3, b: Vector3, c:
 	var normal := (c - a).cross(b - a).normalized()
 	for point in [a, b, c]:
 		surface.set_normal(normal)
-		surface.set_color(_color_at(origin.x + point.x, origin.y + point.z, point.y))
+		var world := origin + Vector2(point.x, point.z)
+		# Interpolate signed distance so the trail remains continuous across zero.
+		surface.set_uv(Vector2(_trail_noise.get_noise_2d(world.x, world.y),
+			.5 + .8 * _color_noise.get_noise_2d(world.x, world.y)))
 		surface.add_vertex(point)
-
-
-func _load_vegetation() -> void:
-	var models := VEGETATION_SCENE.instantiate()
-	var base_path := "Sketchfab_model/root/GLTF_SceneRootNode"
-	var season: Node = models.get_node_or_null(base_path + "/" + VEGETATION_SEASON)
-	if season == null:
-		# Fall back to the first season group so a repack/rename can't break us.
-		var groups: Node = models.get_node_or_null(base_path)
-		if groups != null and groups.get_child_count() > 0:
-			season = groups.get_child(0)
-	if season == null:
-		season = models
-	for model in season.get_children():
-		# Node names look like "Oak (summer)_32"; keep just the species name.
-		var species := String(model.name).split(" (")[0]
-		var meshes: Array[Mesh] = []
-		for part in model.get_children():
-			if part is MeshInstance3D:
-				meshes.append(_prepare_plant_mesh((part as MeshInstance3D).mesh))
-		if not meshes.is_empty():
-			_plants[species] = meshes
-	models.free()
-
-
-# The tree pack stores its colour as a per-vertex RGB tint in COLOR_0 (its
-# base-colour textures are greyscale). Godot only applies that tint when the
-# material uses vertex colours as albedo, but the pack leaves every COLOR_0
-# alpha at 0, which would make the alpha-scissored needle cards vanish. So we
-# enable the tint and rebuild each mesh with the vertex alpha set back to 1.
-func _prepare_plant_mesh(mesh: Mesh) -> Mesh:
-	if not mesh is ArrayMesh:
-		return mesh
-	var source: ArrayMesh = mesh
-	var tinted := ArrayMesh.new()
-	for i in range(source.get_surface_count()):
-		var arrays := source.surface_get_arrays(i)
-		var material := source.surface_get_material(i)
-		if material is BaseMaterial3D:
-			var base := material as BaseMaterial3D
-			base.vertex_color_use_as_albedo = true
-		var colors: PackedColorArray = arrays[Mesh.ARRAY_COLOR]
-		for j in range(colors.size()):
-			var c := colors[j]
-			colors[j] = Color(c.r, c.g, c.b, 1.0)
-		arrays[Mesh.ARRAY_COLOR] = colors
-		tinted.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-		tinted.surface_set_material(tinted.get_surface_count() - 1, material)
-	return tinted
 
 
 # A small tuft of thin tapered blades, colour-graded from a dark base to a
@@ -333,14 +268,14 @@ func _build_grass_mesh() -> ArrayMesh:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 90210
 	var blades := 7
-	var base_color := Color(0.16, 0.30, 0.09)
-	var tip_color := Color(0.44, 0.60, 0.24)
+	var base_color := Color("438447")
+	var tip_color := Color("bfdb54")
 	for b in range(blades):
 		var ang := TAU * float(b) / float(blades) + rng.randf_range(-0.4, 0.4)
 		var dir := Vector2(cos(ang), sin(ang))
 		var root := dir * rng.randf_range(0.02, 0.12)
-		var blade_height := rng.randf_range(0.35, 0.65)
-		var half_w := rng.randf_range(0.015, 0.028)
+		var blade_height := rng.randf_range(0.15, 0.34)
+		var half_w := rng.randf_range(0.022, 0.045)
 		var side := Vector3(-dir.y, 0.0, dir.x) * half_w
 		var base := Vector3(root.x, 0.0, root.y)
 		var tip := Vector3(root.x + dir.x * blade_height * 0.4, blade_height, root.y + dir.y * blade_height * 0.4)
@@ -371,6 +306,7 @@ func _scatter(chunk: Node3D, origin: Vector2, coord: Vector2i) -> void:
 	var logs: Array[Transform3D] = []
 	var stems: Array[Transform3D] = []
 	var caps: Array[Transform3D] = []
+	var flowers: Array[Transform3D] = []
 	var grass: Array[Transform3D] = []
 
 	# Jittered grid of many different tree species; kept clear of the spawn and
@@ -386,6 +322,8 @@ func _scatter(chunk: Node3D, origin: Vector2, coord: Vector2i) -> void:
 			var trail := _trail_distance(world.x, world.y)
 			var pos := Vector3(local.x, height_at(world.x, world.y), local.y)
 			var yaw := Basis(Vector3.UP, rng.randf_range(0.0, TAU))
+			if trail < 0.16:
+				continue
 			if trail < 0.23:
 				if rng.randf() < 0.5:
 					continue
@@ -431,20 +369,21 @@ func _scatter(chunk: Node3D, origin: Vector2, coord: Vector2i) -> void:
 	for i in range(GRASS_PER_CHUNK):
 		var local := Vector2(rng.randf_range(0.0, 63.0), rng.randf_range(0.0, 63.0))
 		var world := origin + local
-		if _in_lake(world.x, world.y) or (surface_at(world.x, world.y) == SURFACE_GRAVEL and rng.randf() < 0.85):
+		if _in_lake(world.x, world.y) or _trail_distance(world.x, world.y) < .135:
 			continue
 		if rng.randf() < 0.1:
 			continue
 		var pos := Vector3(local.x, height_at(world.x, world.y) + 0.02, local.y)
 		var yaw := Basis(Vector3.UP, rng.randf_range(0.0, TAU))
+		if i % 13 == 0:
+			flowers.append(Transform3D(yaw, pos))
 		grass.append(Transform3D(yaw.scaled(Vector3.ONE * rng.randf_range(0.8, 1.5)), pos))
 
 	for species in trees:
-		for mesh in _plants.get(species, []):
-			_add_instances(chunk, mesh, trees[species])
+		_add_instances(chunk, _plants[species], trees[species])
 	for species in bushes:
-		for mesh in _plants.get(species, []):
-			_add_instances(chunk, mesh, bushes[species])
+		_add_instances(chunk, _plants[species], bushes[species])
+	_add_instances(chunk, _plants["flowers"], flowers, false)
 	_add_instances(chunk, _rock, rocks)
 	_add_instances(chunk, _log, logs)
 	_add_instances(chunk, _mushroom_stem, stems)

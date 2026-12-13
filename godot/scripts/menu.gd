@@ -1,131 +1,206 @@
 extends Control
 
+const Preview := preload("res://scripts/menu_preview.gd")
 const RIDE_SCENE := "res://scenes/main.tscn"
-const TERRAIN := preload("res://scripts/terrain.gd")
 const BRIDGE_EXE := "bridge.exe"
-const CMD_PORT := 5006
+const INK := Color("09232c")
+const TEXT := Color("f6fff9")
+const MUTED := Color("bad1d0")
+const LIME := Color("d3ff52")
+const MINT := Color("52e1c4")
+const VIEWS := [.68, 1.65, 2.56, .12]
 
-const BACKGROUND := Color("#101714")
-const PANEL := Color("#19251f")
-const BORDER := Color("#35483d")
-const TEXT := Color("#f1f6ef")
-const MUTED := Color("#aabbaf")
-const ACCENT := Color("#c5fb70")
-const OK_GREEN := Color("#4ade80")
-const ERR_RED := Color("#f87171")
-
-const PROFILE_SAMPLES := 120
-
+var preview := Preview.new()
+var ui := Control.new()
 var _play: Button
 var _btn_trainer: Button
-var _btn_cadence: Button
 var _lbl_trainer: Label
-var _lbl_cadence: Label
 var _lbl_hint: Label
+var _device := Panel.new()
+var _views := Panel.new()
 var _profile := PackedFloat32Array()
-
-var _udp: PacketPeerUDP
-var _bridge_pid := -1
+var _gain := 0.
+var _view := 0
+var _angle: float = VIEWS[0]
+var _target: float = VIEWS[0]
+var _last_status := ""
+var bold := FontVariation.new()
 
 
 func _ready() -> void:
-	var terrain := TERRAIN.new()
-	var length := terrain.total_length()
-	for i in range(PROFILE_SAMPLES + 1):
-		_profile.append(terrain.road_height(length * i / PROFILE_SAMPLES))
-	terrain.free()
-
-	var center := CenterContainer.new()
-	add_child(center)
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var content := VBoxContainer.new()
-	content.custom_minimum_size.x = 620
-	content.add_theme_constant_override("separation", 18)
-	center.add_child(content)
-
-	content.add_child(_label("CYCLE / ВЕЛОСИМУЛЯТОР", 18, ACCENT))
-
-	var card := PanelContainer.new()
-	card.add_theme_stylebox_override("panel", _style(PANEL, BORDER, 24, 28))
-	content.add_child(card)
-	var route := VBoxContainer.new()
-	route.add_theme_constant_override("separation", 10)
-	card.add_child(route)
-	route.add_child(_label("Лесные тропы", 46, TEXT))
-	route.add_child(_label("Открытый мир  ·  Грунт и трава", 19, MUTED))
-	route.add_child(_label("Профиль высот у старта", 15, MUTED))
-	var chart := Control.new()
-	chart.custom_minimum_size.y = 130
-	chart.draw.connect(_draw_profile.bind(chart))
-	chart.resized.connect(chart.queue_redraw)
-	route.add_child(chart)
-
-	# --- Блок подключения оборудования ---
-	var conn_card := PanelContainer.new()
-	conn_card.add_theme_stylebox_override("panel", _style(PANEL, BORDER, 20, 16))
-	content.add_child(conn_card)
-	var conn := HBoxContainer.new()
-	conn.add_theme_constant_override("separation", 14)
-	conn_card.add_child(conn)
-
-	var left_col := VBoxContainer.new()
-	left_col.add_theme_constant_override("separation", 6)
-	conn.add_child(left_col)
-
-	_btn_trainer = Button.new()
-	_btn_trainer.text = "Подключить станок"
-	_btn_trainer.custom_minimum_size.y = 44
-	_btn_trainer.add_theme_font_size_override("font_size", 18)
-	_btn_trainer.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	_btn_trainer.pressed.connect(_on_trainer_pressed)
-	left_col.add_child(_btn_trainer)
-
-	_lbl_trainer = _label("Станок: не подключён", 13, MUTED)
-	_lbl_trainer.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	left_col.add_child(_lbl_trainer)
-
-	var right_col := VBoxContainer.new()
-	right_col.add_theme_constant_override("separation", 6)
-	conn.add_child(right_col)
-
-	_btn_cadence = Button.new()
-	_btn_cadence.text = "Подключить каденс"
-	_btn_cadence.custom_minimum_size.y = 44
-	_btn_cadence.add_theme_font_size_override("font_size", 18)
-	_btn_cadence.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	_btn_cadence.pressed.connect(_on_cadence_pressed)
-	right_col.add_child(_btn_cadence)
-
-	_lbl_cadence = _label("Каденс: не подключён", 13, MUTED)
-	_lbl_cadence.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	right_col.add_child(_lbl_cadence)
-
-	_play = Button.new()
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	add_child(preview)
+	bold.base_font = ThemeDB.fallback_font
+	bold.variation_embolden = .75
+	for i in 101:
+		var y: float = preview.terrain.height_at(0, i * 2.)
+		if i > 0:
+			_gain += maxf(0, y - _profile[-1])
+		_profile.append(y)
+	add_child(ui)
+	ui.draw.connect(_art)
+	_text(ui, "GRAVEL", 119, 36, 28, TEXT, true)
+	_text(ui, "СВОБОДНЫЙ ЗАЕЗД", 112, 145, 15, LIME, true)
+	_text(ui, "Лесные тропы", 60, 174, 56, TEXT, true)
+	_text(ui, "Открытый мир   /   Гравий и трава", 65, 255, 19, MUTED)
+	_text(ui, "Профиль старта", 65, 330, 18, TEXT, true)
+	_text(ui, "Набор  +%d м" % roundi(_gain), 351, 332, 16, MINT, true)
+	_text(ui, "0 м", 65, 458, 14, MUTED)
+	_text(ui, "100 м", 243, 458, 14, MUTED)
+	_text(ui, "200 м", 416, 458, 14, MUTED)
+	_play = _button(ui, "Начать заезд    →", Rect2(64, 515, 394, 72), _start_ride, true)
 	_play.name = "Play"
-	_play.text = "Играть  →"
-	_play.custom_minimum_size.y = 64
-	_play.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	_play.add_theme_font_size_override("font_size", 26)
-	for state in ["font_color", "font_hover_color", "font_focus_color", "font_pressed_color"]:
-		_play.add_theme_color_override(state, BACKGROUND)
-	_play.add_theme_stylebox_override("normal", _style(ACCENT, ACCENT, 16))
-	_play.add_theme_stylebox_override("hover", _style(Color("#dcffa3"), ACCENT, 16))
-	_play.add_theme_stylebox_override("pressed", _style(Color("#a4d952"), ACCENT, 16))
-	_play.add_theme_stylebox_override("focus", _style(Color.TRANSPARENT, TEXT, 16))
-	_play.pressed.connect(_start_ride)
-	content.add_child(_play)
+	_lbl_hint = _text(ui, "", 65, 598, 15, MUTED)
+	_text(ui, "A / D    Поворот        Пробел    Прыжок        Esc    Пауза", 65, 660, 15, TEXT)
+	_panel(_device, Vector2(411, 80))
+	_device.draw.connect(_bluetooth)
+	_text(_device, "Magene T110", 62, 12, 19, TEXT, true)
+	_lbl_trainer = _text(_device, "", 62, 40, 13, MUTED)
+	_lbl_trainer.size = Vector2(197, 37)
+	_lbl_trainer.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_btn_trainer = _button(_device, "Подключить", Rect2(265, 17, 132, 46), _on_trainer_pressed)
+	_panel(_views, Vector2(200, 52))
+	_button(_views, "‹", Rect2(5, 5, 43, 42), _change_view.bind(-1))
+	_button(_views, "›", Rect2(152, 5, 43, 42), _change_view.bind(1))
+	_views.draw.connect(_dots)
+	_layout()
+	resized.connect(_layout)
+	_sync_status()
 	_play.grab_focus()
 
-	_lbl_hint = _label("A / D — поворот     ·     Пробел — прыжок", 15, MUTED)
-	_lbl_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	content.add_child(_lbl_hint)
 
-	# --- UDP сокет для команд мосту ---
-	_udp = PacketPeerUDP.new()
-	var bind_err := _udp.bind(CMD_PORT, "127.0.0.1")
-	if bind_err != OK:
-		push_warning("Menu UDP bind failed on port %d: %d" % [CMD_PORT, bind_err])
-	_udp.connect_to_host("127.0.0.1", CMD_PORT)
+func _layout() -> void:
+	var factor := minf(size.y / 720., size.x / 1100.)
+	if factor <= 0.:
+		return
+	ui.scale = Vector2.ONE * factor
+	ui.size = size / factor
+	_device.position = Vector2(ui.size.x - 463, 26)
+	_views.position = Vector2(ui.size.x - 252, ui.size.y - 91)
+	ui.queue_redraw()
+	preview.frame_rider(_angle, size.aspect())
+
+
+func _change_view(step: int) -> void:
+	_view = wrapi(_view + step, 0, VIEWS.size())
+	_target = VIEWS[_view]
+	_views.queue_redraw()
+
+
+func _process(delta: float) -> void:
+	if not is_equal_approx(_angle, _target):
+		_angle = lerpf(_angle, _target, 1. - exp(-7. * delta))
+		preview.frame_rider(_angle, size.aspect())
+	_sync_status()
+
+
+func _sync_status() -> void:
+	var status := Trainer.description()
+	if status == _last_status:
+		return
+	_last_status = status
+	_btn_trainer.text = "Отключить" if Trainer.active else "Подключить"
+	_play.disabled = Trainer.active and Trainer.status != "connected"
+	var color := MUTED
+	if Trainer.status == "connected":
+		color = MINT
+	elif Trainer.status in ["missing", "error", "failed"]:
+		color = Color("ffbe88")
+	_lbl_trainer.text = status.replace("Станок не подключён", "Не подключён").trim_prefix("T110 · ")
+	if Trainer.status == "failed":
+		_lbl_trainer.text = "Проверьте bridge.exe и порт 5005"
+	_lbl_trainer.add_theme_color_override("font_color", color)
+	_device.queue_redraw()
+	_lbl_hint.text = "Без станка · Автоматическая скорость"
+	if Trainer.active:
+		_lbl_hint.text = "Скорость со станка" if not _play.disabled else "Ожидание подключения…"
+
+
+func _panel(node: Panel, dimensions: Vector2) -> void:
+	ui.add_child(node)
+	node.size = dimensions
+	node.add_theme_stylebox_override("panel", _style(Color("09232cef"), Color("ffffff36"), 18))
+
+
+func _text(parent: Control, value: String, x: int, y: int, pixels: int, color: Color, heavy := false) -> Label:
+	var label := Label.new()
+	label.text = value
+	label.position = Vector2(x, y)
+	if heavy:
+		label.add_theme_font_override("font", bold)
+	label.add_theme_font_size_override("font_size", pixels)
+	label.add_theme_color_override("font_color", color)
+	parent.add_child(label)
+	return label
+
+
+func _button(parent: Control, title: String, rect: Rect2, action: Callable, primary := false) -> Button:
+	var btn := Button.new()
+	btn.text = title
+	btn.position = rect.position
+	btn.size = rect.size
+	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	btn.add_theme_font_override("font", bold)
+	btn.add_theme_font_size_override("font_size", 25 if primary or title.length() == 1 else 15)
+	for state in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+		btn.add_theme_color_override(state, INK if primary else TEXT)
+	var fill := LIME if primary else Color("23505a")
+	var radius := 17 if primary else 12
+	for state in ["normal", "hover", "pressed", "disabled"]:
+		var c := fill
+		if state == "hover": c = fill.lightened(.18)
+		if state == "pressed": c = fill.darkened(.15)
+		if state == "disabled": c = Color("295053")
+		btn.add_theme_stylebox_override(state, _style(c, c, radius))
+	btn.add_theme_stylebox_override("focus", _style(Color.TRANSPARENT, Color("ffffff88"), radius))
+	btn.pressed.connect(action)
+	parent.add_child(btn)
+	return btn
+
+
+func _art() -> void:
+	var h := ui.size.y
+	var w := ui.size.x
+	# A dark wash keeps text readable while the camera turns.
+	for pair in [[0., .98, 350., .93], [350., .93, 560., .62], [560., .62, 785., 0.]]:
+		var a := Color(INK, pair[1])
+		var b := Color(INK, pair[3])
+		ui.draw_polygon(PackedVector2Array([Vector2(pair[0],0), Vector2(pair[2],0), Vector2(pair[2],h), Vector2(pair[0],h)]), PackedColorArray([a,b,b,a]))
+	var shadow := Color(INK,.66)
+	var clear := Color(INK,0)
+	ui.draw_polygon(PackedVector2Array([Vector2(0,h-140),Vector2(w,h-140),Vector2(w,h),Vector2(0,h)]), PackedColorArray([clear,clear,shadow,shadow]))
+	ui.draw_colored_polygon(PackedVector2Array([Vector2(63,66),Vector2(84,36),Vector2(92,48),Vector2(79,66)]), LIME)
+	ui.draw_colored_polygon(PackedVector2Array([Vector2(84,66),Vector2(99,45),Vector2(113,66)]), MINT)
+	ui.draw_line(Vector2(65,155),Vector2(99,155),LIME,3)
+	var low := _profile[0]
+	var high := low
+	for y in _profile:
+		low = minf(low,y)
+		high = maxf(high,y)
+	var points := PackedVector2Array()
+	for i in _profile.size():
+		var p := Vector2(66 + 3.9*i, 438 - 63*inverse_lerp(low-.1,high+.1,_profile[i]))
+		points.append(p)
+	var area := points.duplicate()
+	area.append(Vector2(456,451))
+	area.append(Vector2(66,451))
+	ui.draw_colored_polygon(area, Color(MINT,.21))
+	for x in [66,261,456]:
+		ui.draw_dashed_line(Vector2(x,371),Vector2(x,451),Color(TEXT,.3),1,4)
+	ui.draw_polyline(points,MINT,3,true)
+	ui.draw_circle(points[0],5,LIME,true,-1,true)
+	ui.draw_circle(points[-1],4,TEXT,true,-1,true)
+
+
+func _bluetooth() -> void:
+	var color := MINT if Trainer.status == "connected" else TEXT
+	_device.draw_circle(Vector2(32,40),20,Color(MINT,.13))
+	_device.draw_polyline(PackedVector2Array([Vector2(25,33),Vector2(39,46),Vector2(32,52),Vector2(32,28),Vector2(39,34),Vector2(25,47)]),color,2,true)
+
+
+func _dots() -> void:
+	for i in VIEWS.size():
+		_views.draw_circle(Vector2(73+18*i,26),5 if i == _view else 3,LIME if i == _view else MUTED,true,-1,true)
 
 
 # --- Поиск bridge.exe: рядом с игрой, и в папке проекта (редактор) ---
@@ -140,133 +215,10 @@ func _find_bridge_exe() -> String:
 
 
 func _on_trainer_pressed() -> void:
-	if _bridge_pid == -1:
-		var exe_path := _find_bridge_exe()
-		if exe_path == "":
-			_set_status(_lbl_trainer, "Ошибка: %s не найден!" % BRIDGE_EXE, ERR_RED)
-			_btn_trainer.text = "Подключить станок"
-			return
-
-		_bridge_pid = OS.create_process(exe_path, [])
-		if _bridge_pid < 0:
-			_set_status(_lbl_trainer, "Не удалось запустить мост", ERR_RED)
-			_bridge_pid = -1
-			return
-
-		_btn_trainer.text = "Подключение..."
-		_set_status(_lbl_trainer, "Запуск моста…", MUTED)
-
-		var timer := get_tree().create_timer(1.5)
-		timer.timeout.connect(_on_trainer_connect_timeout)
+	if Trainer.active:
+		Trainer.stop()
 	else:
-		_udp.put_packet("DISCONNECT".to_utf8_buffer())
-		if _bridge_pid != -1:
-			OS.kill(_bridge_pid)
-			_bridge_pid = -1
-		_btn_trainer.text = "Подключить станок"
-		_set_status(_lbl_trainer, "Станок: отключён", MUTED)
-
-
-func _on_trainer_connect_timeout() -> void:
-	_udp.put_packet("CONNECT".to_utf8_buffer())
-
-
-# --- Каденс ---------------------------------------------------------------
-func _on_cadence_pressed() -> void:
-	if _bridge_pid == -1:
-		var exe_path := _find_bridge_exe()
-		if exe_path == "":
-			_set_status(_lbl_cadence, "Ошибка: %s не найден!" % BRIDGE_EXE, ERR_RED)
-			return
-
-		_bridge_pid = OS.create_process(exe_path, [])
-		if _bridge_pid < 0:
-			_set_status(_lbl_cadence, "Не удалось запустить мост", ERR_RED)
-			_bridge_pid = -1
-			return
-
-		var timer := get_tree().create_timer(1.5)
-		timer.timeout.connect(_on_cadence_connect_timeout)
-	else:
-		_udp.put_packet("CADENCE_DISCONNECT".to_utf8_buffer())
-		_btn_cadence.text = "Подключить каденс"
-		_set_status(_lbl_cadence, "Каденс: отключён", MUTED)
-
-
-func _on_cadence_connect_timeout() -> void:
-	_udp.put_packet("CADENCE_CONNECT".to_utf8_buffer())
-
-
-# --- Ответы от моста ------------------------------------------------------
-func _process(delta: float) -> void:
-	while _udp.get_available_packet_count() > 0:
-		var packet := _udp.get_packet().get_string_from_utf8()
-		if packet == "CONNECTED":
-			_btn_trainer.text = "Отключить станок"
-			_set_status(_lbl_trainer, "Станок подключён! Можно ехать.", OK_GREEN)
-		elif packet == "FAILED":
-			_btn_trainer.text = "Подключить станок"
-			_set_status(_lbl_trainer, "Станок не найден. Проверьте питание.", ERR_RED)
-			if _bridge_pid != -1:
-				OS.kill(_bridge_pid)
-				_bridge_pid = -1
-		elif packet == "DISCONNECTED":
-			_btn_trainer.text = "Подключить станок"
-			_set_status(_lbl_trainer, "Станок: отключён", MUTED)
-		elif packet == "CADENCE_CONNECTED":
-			_btn_cadence.text = "Отключить каденс"
-			_set_status(_lbl_cadence, "Каденс подключён", OK_GREEN)
-		elif packet == "CADENCE_FAILED":
-			_btn_cadence.text = "Подключить каденс"
-			_set_status(_lbl_cadence, "Датчик каденса не найден", ERR_RED)
-			if _bridge_pid != -1:
-				OS.kill(_bridge_pid)
-				_bridge_pid = -1
-		elif packet == "CADENCE_DISCONNECTED":
-			_btn_cadence.text = "Подключить каденс"
-			_set_status(_lbl_cadence, "Каденс: отключён", MUTED)
-
-
-func _set_status(lbl: Label, text: String, color: Color) -> void:
-	lbl.text = text
-	lbl.add_theme_color_override("font_color", color)
-
-
-func _draw() -> void:
-	draw_rect(Rect2(Vector2.ZERO, size), BACKGROUND)
-
-
-func _notification(what: int) -> void:
-	if what == NOTIFICATION_RESIZED:
-		queue_redraw()
-	elif what == NOTIFICATION_WM_CLOSE_REQUEST:
-		if _bridge_pid != -1:
-			OS.kill(_bridge_pid)
-			_bridge_pid = -1
-		get_tree().quit()
-
-
-func _draw_profile(chart: Control) -> void:
-	var area := Rect2(4, 5, chart.size.x - 8, chart.size.y - 12)
-	for i in range(5):
-		var y := area.position.y + area.size.y * i / 4.0
-		chart.draw_line(Vector2(area.position.x, y), Vector2(area.end.x, y), BORDER)
-
-	var low: float = _profile[0]
-	var high: float = low
-	for height in _profile:
-		low = minf(low, height)
-		high = maxf(high, height)
-	var line := PackedVector2Array()
-	for i in range(_profile.size()):
-		var x := area.position.x + area.size.x * i / PROFILE_SAMPLES
-		var y := area.end.y - area.size.y * 0.85 * inverse_lerp(low - 1.0, high + 1.0, _profile[i])
-		line.append(Vector2(x, y))
-	var fill := line.duplicate()
-	fill.append(Vector2(area.end.x, area.end.y))
-	fill.append(Vector2(area.position.x, area.end.y))
-	chart.draw_colored_polygon(fill, Color(ACCENT, 0.16))
-	chart.draw_polyline(line, ACCENT, 2.5, true)
+		Trainer.start(_find_bridge_exe())
 
 
 func _start_ride() -> void:
@@ -274,14 +226,6 @@ func _start_ride() -> void:
 	if error != OK:
 		_lbl_hint.text = "Не удалось загрузить трассу. Попробуйте ещё раз."
 		push_error("Could not start ride: %s" % error_string(error))
-
-
-func _label(value: String, font_size: int, color: Color) -> Label:
-	var label := Label.new()
-	label.text = value
-	label.add_theme_font_size_override("font_size", font_size)
-	label.add_theme_color_override("font_color", color)
-	return label
 
 
 func _style(fill: Color, border: Color, radius: int, padding: int = 0) -> StyleBoxFlat:
