@@ -7,6 +7,8 @@ const DEFAULT_FACTOR := 1.5
 var speed_factor := DEFAULT_FACTOR
 
 var active := false
+var cadence_active := false
+var cadence_status := "idle"
 var status := "idle"
 var _udp := PacketPeerUDP.new()
 var _session := ""
@@ -16,6 +18,8 @@ var _last_reply := 0
 var control := ""
 var sent_grade := 0.0
 var rpm := -1.0
+var watts := NAN
+var external_cadence := false
 var _kmh := -1.0
 
 
@@ -38,38 +42,72 @@ func save_factor(path := SETTINGS) -> Error:
 	return config.save(path)
 
 
-func start(path: String) -> void:
+func _ensure_bridge(path: String) -> bool:
+	if _pid > 0:
+		return true
 	if path.is_empty() or _udp.set_dest_address("127.0.0.1", 5005) != OK:
-		status = "failed"
-		return
+		return false
 	_session = str(Time.get_ticks_usec())
 	_pid = OS.create_process(path, ["--game", _session])
-	active = _pid > 0
-	status = "searching" if active else "failed"
 	_last_reply = Time.get_ticks_msec()
+	return _pid > 0
+
+
+func start(path: String) -> void:
+	active = _ensure_bridge(path)
+	status = "searching" if active else "failed"
+
+
+func toggle_cadence(path: String) -> void:
+	if cadence_active:
+		cadence_active = false
+		cadence_status = "idle"
+		if external_cadence:
+			rpm = -1.
+		external_cadence = false
+	else:
+		cadence_active = _ensure_bridge(path)
+		cadence_status = "searching" if cadence_active else "failed"
+
+
+func cadence_description() -> String:
+	match cadence_status:
+		"searching": return "Поиск BK6LC…"
+		"connecting": return "Найден · Подключение…"
+		"subscribing": return "Запрос данных…"
+		"connected":
+			return "Подключён · %.0f об/мин" % rpm if external_cadence else "Подключён · Крутите педали"
+		"missing": return "Не найден · Повторяю поиск"
+		"lost": return "Связь потеряна · Повтор…"
+		"notify_failed": return "Нет данных CSC · Повтор…"
+		"error": return "Ошибка Bluetooth · Повтор…"
+		"failed": return "Мост недоступен"
+	return "Не подключён"
 
 
 func stop() -> void:
-	if active:
-		_udp.put_packet(("STOP" + _session).to_utf8_buffer())
-	_udp.close()
+	watts = NAN
 	active = false
 	status = "idle"
-	rpm = -1.0
+	if not external_cadence:
+		rpm = -1.0
 	_kmh = -1.0
 
 
 func _exit_tree() -> void:
-	stop()
+	if _pid > 0:
+		_udp.put_packet(("STOP" + _session).to_utf8_buffer())
+	_udp.close()
 
 
 func _process(_delta: float) -> void:
-	if not active:
+	if _pid <= 0:
 		return
 	var now := Time.get_ticks_msec()
 	if now >= _next_poll:
-		_next_poll = now + 200
-		_udp.put_packet(("T110?" + _session).to_utf8_buffer())
+		_next_poll = now + (10 if Handlebar.active else (25 if cadence_active else 100))
+		var devices := int(active) + 2 * int(cadence_active) + 4 * int(Handlebar.active)
+		_udp.put_packet(("BLE?" + str(devices) + _session).to_utf8_buffer())
 	while _udp.get_available_packet_count() > 0:
 		var packet := _udp.get_packet()
 		if _udp.get_packet_ip() != "127.0.0.1" or _udp.get_packet_port() != 5005:
@@ -77,19 +115,47 @@ func _process(_delta: float) -> void:
 		var reply = JSON.parse_string(packet.get_string_from_utf8())
 		if reply is Dictionary and reply.get("status") is String:
 			_last_reply = now
-			status = reply.status
+			Handlebar.receive(reply)
+			if active:
+				status = "searching" if reply.status == "idle" else reply.status
+			if cadence_active:
+				cadence_status = reply.get("cadence_status", "failed")
+				if cadence_status == "idle":
+					cadence_status = "searching"
 			control = reply.get("control", "")
 			sent_grade = float(reply.get("grade", 0.0))
 			rpm = float(reply.rpm) if reply.get("rpm") != null else -1.0
+			external_cadence = cadence_active and reply.get("external_cadence", false)
+			watts = float(reply.watts) if active and reply.get("watts") != null else NAN
+			if not external_cadence and (cadence_active or not active or reply.get("external_cadence", false)):
+				rpm = -1.
 			_kmh = float(reply.kmh) if reply.get("kmh") != null else -1.0
+	if now - _last_reply > 250 and Handlebar.status == "connected":
+		Handlebar.status = "lost"
 	if now - _last_reply > 1500:
+		watts = NAN
+		external_cadence = false
+		if cadence_active:
+			cadence_status = "lost"
 		rpm = -1.0
 		_kmh = -1.0
 		if status == "connected":
 			status = "reconnecting"
 		if not OS.is_process_running(_pid) or now - _last_reply > 15000:
-			stop()
-			status = "failed"
+			_pid = -1
+			if Handlebar.active:
+				Handlebar.set_active(false, true)
+			_udp.close()
+			if active:
+				stop()
+				status = "failed"
+			if cadence_active:
+				cadence_active = false
+				cadence_status = "failed"
+
+
+func has_speed() -> bool:
+	return _kmh >= 0.
 
 
 func measured_kmh() -> float:
@@ -101,7 +167,8 @@ func speed_mps() -> float:
 
 
 func pedal_rpm() -> float:
-	# When cadence is absent, estimate from the unscaled wheel speed.
+	if cadence_active:
+		return rpm if external_cadence else 0.
 	return rpm if rpm >= 0. else minf(105., measured_kmh() / 3.6 * 12.)
 
 

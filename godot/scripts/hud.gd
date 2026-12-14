@@ -3,7 +3,8 @@ extends CanvasLayer
 var _label: Label
 var _panel := Panel.new()
 var _values: Array[Label] = []
-const PANEL_SIZE := Vector2(492, 66)
+var _last_rpm := -2.
+const PANEL_SIZE := Vector2(760, 66)
 var _trick: Label
 var _feedback: Tween
 var _meter := Control.new()
@@ -52,8 +53,8 @@ func _setup_panel() -> void:
 	_panel.size = PANEL_SIZE
 	_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_panel)
-	var titles := ["СКОРОСТЬ", "УКЛОН", "ПОКРЫТИЕ", "ВЫСОТА"]
-	var edges := [0, 138, 244, 364, 492]
+	var titles := ["СКОРОСТЬ", "КАДЕНС", "МОЩНОСТЬ", "УКЛОН", "ПОКРЫТИЕ", "ВЫСОТА"]
+	var edges := [0, 138, 282, 406, 512, 632, 760]
 	for i in titles.size():
 		var x: int = edges[i]
 		var width: int = edges[i+1] - x
@@ -65,8 +66,8 @@ func _setup_panel() -> void:
 			_panel.add_child(line)
 		var caption := _readout(x, 8, width, 12, Color("a9c5cc"))
 		caption.text = titles[i]
-		_values.append(_readout(x, 24, width, 23 if i == 0 else 20,
-			Color("d3ff52") if i == 0 else Color.WHITE))
+		_values.append(_readout(x, 24, width, 23 if i < 3 else 20,
+			Color("d3ff52") if i < 3 else Color.WHITE))
 	get_viewport().size_changed.connect(_layout_panel)
 	_layout_panel()
 
@@ -108,10 +109,23 @@ func refresh(kmh: float, grad_pct: float, surface_id: int, elevation: float, nam
 		surface = names[surface_id]
 
 	_values[0].text = "%.1f км/ч" % kmh
-	_values[1].text = "%+.1f %%" % grad_pct
-	_values[2].text = surface
-	_values[3].text = "%.1f м" % elevation
+	_update_cadence()
+	_values[2].text = "%.0f Вт" % Trainer.watts if is_finite(Trainer.watts) else "— Вт"
+	_values[3].text = "%+.1f %%" % grad_pct
+	_values[4].text = surface
+	_values[5].text = "%.1f м" % elevation
 	_label.text = load_status.strip_edges()
+
+
+func _process(_delta: float) -> void:
+	# Cadence updates independently of the 5 Hz terrain packets.
+	_update_cadence()
+
+
+func _update_cadence() -> void:
+	if Trainer.rpm != _last_rpm:
+		_last_rpm = Trainer.rpm
+		_values[1].text = "%.0f об/мин" % _last_rpm if _last_rpm >= 0. else "— об/мин"
 
 
 func update_meter(rider) -> void:
@@ -137,12 +151,13 @@ func _draw_meter() -> void:
 		return
 	var active: bool = _rider.balance_side != 0.
 	var label := "Баланс"
-	var hint := "LB + ↕  /  W S" if _rider.manual_drive else "Стик ↕  /  W S"
+	var pad := RideControls.mode == RideControls.Mode.GAMEPAD
+	var hint := ("LB + ↕" if _rider.manual_drive else "Стик ↕") if pad else "W / S"
 	if active:
 		label = "Переднее" if _rider.balance_side > 0. else "Заднее"
 		hint = "%.1f с" % _rider.balance_time
 	elif _rider._lock_balance:
-		hint = "Стик в центр"
+		hint = "Стик в центр" if pad else "Отпустите W / S"
 	elif _rider.speed < 1.:
 		hint = "Разгонитесь"
 	var y: float = 109. - _rider.balance_input * 94.

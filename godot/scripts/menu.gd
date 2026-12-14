@@ -15,6 +15,9 @@ var ui := Control.new()
 var _play: Button
 var _routes: Button
 var _btn_trainer: Button
+var _btn_cadence: Button
+var _lbl_cadence: Label
+var _cadence_panel := Panel.new()
 var _lbl_trainer: Label
 var _lbl_hint: Label
 var _device := Panel.new()
@@ -22,6 +25,12 @@ var _views := Panel.new()
 var _profile := PackedFloat32Array()
 var _gain := 0.
 var _controls: Label
+var _control_panel := Panel.new()
+var _mode_buttons: Array[Button] = []
+var _bar_panel := Panel.new()
+var _lbl_bar: Label
+var _btn_bar: Button
+var _bar_status := ""
 var _view := 0
 var _angle: float = VIEWS[0]
 var _target: float = VIEWS[0]
@@ -64,6 +73,36 @@ func _ready() -> void:
 	_lbl_trainer.size = Vector2(197, 37)
 	_lbl_trainer.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_btn_trainer = _button(_device, "Подключить", Rect2(265, 17, 132, 46), _on_trainer_pressed)
+	_panel(_cadence_panel, Vector2(411, 80))
+	_cadence_panel.draw.connect(_draw_cadence)
+	_text(_cadence_panel, "Датчик каденса", 62, 12, 19, TEXT, true)
+	_lbl_cadence = _text(_cadence_panel, "", 62, 40, 13, MUTED)
+	_lbl_cadence.size = Vector2(197, 37)
+	_lbl_cadence.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_btn_cadence = _button(_cadence_panel, "Подключить", Rect2(265, 17, 132, 46), _on_cadence_pressed)
+	_panel(_bar_panel, Vector2(411, 80))
+	_bar_panel.draw.connect(_draw_bar)
+	_text(_bar_panel, "Датчик угла руля", 62, 12, 19, TEXT, true)
+	_lbl_bar = _text(_bar_panel, "", 62, 40, 13, MUTED)
+	_lbl_bar.size = Vector2(197, 37)
+	_lbl_bar.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_btn_bar = _button(_bar_panel, "Подключить", Rect2(265, 17, 132, 46), _on_bar_pressed)
+	_panel(_control_panel, Vector2(411, 104))
+	_text(_control_panel, "Настройки управления", 16, 11, 19, TEXT, true)
+	var group := ButtonGroup.new()
+	for i in RideControls.LABELS.size():
+		var option := _button(_control_panel, RideControls.LABELS[i],
+			Rect2(14 + i * 130, 45, 123, 44), _select_mode.bind(i))
+		option.toggle_mode = true
+		option.button_group = group
+		option.add_theme_stylebox_override("pressed", _style(LIME, LIME, 12))
+		option.add_theme_stylebox_override("hover_pressed", _style(LIME, LIME, 12))
+		option.add_theme_color_override("font_pressed_color", INK)
+		option.add_theme_color_override("font_hover_pressed_color", INK)
+		option.button_pressed = RideControls.mode == i
+		_mode_buttons.append(option)
+	if RideControls.mode == RideControls.Mode.ESP32 and not Handlebar.active:
+		_connect_bar()
 	_panel(_views, Vector2(200, 52))
 	_button(_views, "‹", Rect2(5, 5, 43, 42), _change_view.bind(-1))
 	_button(_views, "›", Rect2(152, 5, 43, 42), _change_view.bind(1))
@@ -74,14 +113,31 @@ func _ready() -> void:
 	_play.grab_focus()
 
 
+func _select_mode(mode: int) -> void:
+	RideControls.select_mode(mode)
+	_mode_buttons[mode].button_pressed = true
+	if mode == RideControls.Mode.ESP32 and not Handlebar.active:
+		_connect_bar()
+	_update_controls()
+
+
 func _update_controls(_id := -1, _connected := false) -> void:
+	_lbl_hint.text = "Левый стик — разгон · B — тормоз" if RideControls.mode == RideControls.Mode.GAMEPAD else "↑ разгон   ↓ тормоз"
+	if Trainer.active:
+		_lbl_hint.text = "Скорость ×%.1f · Настройка в паузе" % Trainer.speed_factor if Trainer.status == "connected" else "Ожидание подключения…"
+	if RideControls.mode == RideControls.Mode.ESP32:
+		_controls.text = "Руль ESP32 · BOOT — выставить центр\nПробел — прыжок     Esc — пауза" if Handlebar.status == "connected" else "Руль ESP32 · " + Handlebar.description()
+		return
+	if RideControls.mode == RideControls.Mode.KEYBOARD:
+		_controls.text = "A / D — поворот     W / S — наклон вперёд / назад\nПробел — прыжок     Esc — пауза"
+		return
 	for id in Input.get_connected_joypads():
 		var device := Input.get_joy_name(id)
-		if not device.containsn("Cycle Bike Controller"):
+		if not Handlebar.matches(id):
 			var balance := "Левый стик" if Trainer.active else "LB + левый стик"
 			_controls.text = "%s  ·  Правый стик — поворот\n%s — наклон     X — прыжок     Menu — пауза" % [device.left(26), balance]
 			return
-	_controls.text = "A / D — поворот     W / S — наклон вперёд / назад\nПробел — прыжок     Esc — пауза"
+	_controls.text = "Геймпад не найден · Подключите контроллер"
 
 
 func _layout() -> void:
@@ -91,6 +147,9 @@ func _layout() -> void:
 	ui.scale = Vector2.ONE * factor
 	ui.size = size / factor
 	_device.position = Vector2(ui.size.x - 463, 26)
+	_cadence_panel.position = _device.position + Vector2(0, 90)
+	_bar_panel.position = _device.position + Vector2(0, 180)
+	_control_panel.position = _device.position + Vector2(0, 278)
 	_views.position = Vector2(ui.size.x - 252, ui.size.y - 91)
 	ui.queue_redraw()
 	preview.frame_rider(_angle, size.aspect())
@@ -110,9 +169,29 @@ func _process(delta: float) -> void:
 
 
 func _sync_status() -> void:
+	if _bar_status != Handlebar.status:
+		_bar_status = Handlebar.status
+		_btn_bar.text = "Отключить" if Handlebar.active else "Подключить"
+		var bar_color := MINT if _bar_status == "connected" else MUTED
+		if _bar_status in ["missing", "lost", "error", "failed", "sensor_error", "center"]:
+			bar_color = Color("ffbe88")
+		_lbl_bar.add_theme_color_override("font_color", bar_color)
+		_bar_panel.queue_redraw()
+		_update_controls()
+	_lbl_bar.text = Handlebar.description()
 	var status := Trainer.description()
-	if status == _last_status:
+	var cadence := Trainer.cadence_description()
+	if status == _last_status and cadence == _lbl_cadence.text:
 		return
+	_btn_cadence.text = "Отключить" if Trainer.cadence_active else "Подключить"
+	_lbl_cadence.text = cadence
+	var tint := MUTED
+	if Trainer.cadence_status == "connected":
+		tint = MINT
+	elif Trainer.cadence_status in ["missing", "lost", "error", "notify_failed", "failed"]:
+		tint = Color("ffbe88")
+	_lbl_cadence.add_theme_color_override("font_color", tint)
+	_cadence_panel.queue_redraw()
 	_last_status = status
 	_btn_trainer.text = "Отключить" if Trainer.active else "Подключить"
 	_play.disabled = Trainer.active and Trainer.status != "connected"
@@ -128,9 +207,6 @@ func _sync_status() -> void:
 	_lbl_trainer.add_theme_color_override("font_color", color)
 	_device.queue_redraw()
 	_update_controls()
-	_lbl_hint.text = "Левый стик или стрелки · ↑ разгон   ↓ тормоз"
-	if Trainer.active:
-		_lbl_hint.text = "Скорость ×%.1f · Настройка в паузе" % Trainer.speed_factor if not _play.disabled else "Ожидание подключения…"
 
 
 func _panel(node: Panel, dimensions: Vector2) -> void:
@@ -207,6 +283,38 @@ func _art() -> void:
 	ui.draw_polyline(points,MINT,3,true)
 	ui.draw_circle(points[0],5,LIME,true,-1,true)
 	ui.draw_circle(points[-1],4,TEXT,true,-1,true)
+
+
+func _on_cadence_pressed() -> void:
+	Trainer.toggle_cadence(_find_bridge_exe())
+
+
+func _on_bar_pressed() -> void:
+	if Handlebar.active:
+		Handlebar.set_active(false)
+	else:
+		_select_mode(RideControls.Mode.ESP32)
+
+
+func _connect_bar() -> void:
+	var started := Trainer._ensure_bridge(_find_bridge_exe())
+	Handlebar.set_active(started, not started)
+
+
+func _draw_bar() -> void:
+	var color := MINT if Handlebar.status == "connected" else TEXT
+	_bar_panel.draw_circle(Vector2(32,40),20,Color(MINT,.13))
+	_bar_panel.draw_polyline(PackedVector2Array([Vector2(19,35),Vector2(25,35),
+		Vector2(29,40),Vector2(35,40),Vector2(39,35),Vector2(45,35)]),color,2,true)
+	_bar_panel.draw_line(Vector2(32,40),Vector2(32,50),color,2,true)
+
+
+func _draw_cadence() -> void:
+	var color := MINT if Trainer.cadence_status == "connected" else TEXT
+	_cadence_panel.draw_circle(Vector2(32,40),20,Color(MINT,.13))
+	_cadence_panel.draw_circle(Vector2(32,40),9,color,false,2,true)
+	_cadence_panel.draw_line(Vector2(32,40),Vector2(41,29),color,2,true)
+	_cadence_panel.draw_line(Vector2(36,29),Vector2(46,29),color,2,true)
 
 
 func _bluetooth() -> void:

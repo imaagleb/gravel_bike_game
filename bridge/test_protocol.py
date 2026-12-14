@@ -4,12 +4,14 @@ Run:  python test_protocol.py
 """
 
 import asyncio
+import json
 import socket
 import struct
 from types import SimpleNamespace
 
 from bridge import (
     BikeState,
+    CrankSensor,
     send_loop,
     select_device,
     MAX_GRADE_PCT,
@@ -143,7 +145,69 @@ def test_selection():
     assert select_device(devices, "other") is None
 
 
+def test_bar():
+    state = BikeState()
+    state.on_bar(None, struct.pack("<hh", -1250, -16384))
+    data = json.loads(state.snapshot())
+    assert data["angle"] == -12.5 and abs(data["steer"] + .5) < .001
+    state.bar_time -= .3
+    assert json.loads(state.snapshot())["steer"] == 0
+    state.on_bar(None, struct.pack("<hh", 3200, 32767))
+    assert json.loads(state.snapshot())["steer"] == 1
+    state.on_bar(None, struct.pack("<hh", -32768, 32767))
+    assert json.loads(state.snapshot())["steer"] == 0
+
+
+def test_power():
+    state = BikeState()
+    def watts():
+        return json.loads(state.snapshot())["watts"]
+    assert watts() is None
+    state.on_bike_data(None, bytes.fromhex("4000000000000000030000001c00e803"))
+    assert watts() == 0
+    state.on_bike_data(None, struct.pack("<HHh", 64, 2500, 248))
+    assert watts() == 248 and state.kmh == 25
+    state.on_bike_data(None, struct.pack("<HHHH3xhh", 127, 2100, 180, 160, 12, 321))
+    assert watts() == 321 and state.rpm == 90
+    state.power_time -= 4
+    assert watts() is None
+
+
+def test_crank():
+    bk = CrankSensor(wheel_on_crank=True)
+    bk.notify(None, bytes.fromhex("010c000000d645"))
+    assert bk.rpm == 0
+    bk.notify(None, struct.pack("<BIH", 1, 15, 0x45d6 + 2048))
+    assert bk.rpm == 90
+    assert bk.read(bk.changed + 1.25) == 90
+    assert bk.read(bk.changed + 1.45) == 0
+    bk.notify(None, struct.pack("<BIH", 1, 16, 0x45d6 + 3072))
+    assert bk.rpm == 60
+    bk.notify(None, struct.pack("<BIH", 1, 17, 0x45d6 + 5120))
+    assert bk.read(bk.changed + 2.1) == 30
+    bk.notify(None, struct.pack("<BIH", 1, 18, 0x45d6 + 6350))
+    assert 49 < bk.read(bk.changed + 2.1) < 51
+    state = BikeState()
+    state.on_bike_data(None, struct.pack("<HHH", 4, 2000, 160))
+    state.sensor = sensor = CrankSensor()
+    sensor.notify(None, bytes([2]))
+    sensor.notify(None, bytes(11))
+    assert json.loads(state.snapshot())["rpm"] == 80
+    sensor.notify(None, struct.pack("<BHH", 2, 65535, 65000))
+    packet = struct.pack("<B6xHH", 3, 0, 488)
+    sensor.notify(None, packet)
+    assert json.loads(state.snapshot())["rpm"] == 60
+    sensor.changed -= 4
+    sensor.notify(None, packet)
+    assert json.loads(state.snapshot())["rpm"] == 0
+    sensor.received -= 11
+    assert json.loads(state.snapshot())["rpm"] == 80
+
+
 if __name__ == "__main__":
+    test_bar()
+    test_power()
+    test_crank()
     test_selection()
     asyncio.run(test_resistance())
     test_speed()

@@ -2,9 +2,9 @@
  * ============================================================================
  *  cycle_app :: Step 1 - ESP32-S3 as a Bluetooth (BLE) gamepad
  * ============================================================================
- *  Reads the handlebar tilt (Roll) from an MPU6050 (6-axis IMU) and maps it
+ *  Reads the handlebar horizontal rotation (yaw) from an MPU6050 (6-axis IMU) and maps it
  *  to the gamepad X axis. A push-button (default: the on-board BOOT button on
- *  GPIO0) acts as the "jump" button (gamepad BUTTON_1).
+ *  GPIO0) resets the steering center.
  *
  *  The PC / Godot then sees this board as a plain HID gamepad - no drivers.
  *
@@ -37,8 +37,11 @@
  */
 
 #include <Arduino.h>
+#include <USB.h>
+#include <USBHIDGamepad.h>
+USBHIDGamepad usbPad;
 #include <Wire.h>
-#include <BleGamepad.h>
+#include <NimBLEDevice.h>
 #include "driver/i2s.h"   // ESP-IDF legacy I2S driver (RX for the INMP441)
 
 
@@ -47,7 +50,7 @@
 // CANDIDATE_PINS and overwrites i2cSda/i2cScl/mpuAddr with what answers.
 static const int PIN_I2C_SDA = 36;  // MPU6050 SDA
 static const int PIN_I2C_SCL = 37;  // MPU6050 SCL
-static const int PIN_BUTTON  = 0;   // BOOT button -> jump (active LOW)
+static const int PIN_BUTTON  = 0;   // BOOT button -> center (active LOW)
 
 // INMP441 I2S microphone.
 // WARNING: GPIO 19/20 are the ESP32-S3 native USB pins (USB_D-/USB_D+).
@@ -65,22 +68,20 @@ int      i2cScl  = PIN_I2C_SCL;
 uint8_t  mpuAddr = 0x68;            // 0x68 (AD0 low) or 0x69 (AD0 high)
 
 // ----------------  --------------- Tunables -----------------------------------
-static const float    MAX_TILT_DEG  = 40.0f;   // bar tilt that gives full steering
-static const int16_t  AXIS_MAX      = 32767;   // full-scale HID axis value
-static const int16_t  AXIS_DEADZONE = 2000;    // ignore small noise near neutral
-static const uint32_t REPORT_PERIOD = 20;      // ms between BLE reports (50 Hz)
-static const float    FILTER_ALPHA  = 0.30f;   // low-pass: bigger = snappier
-static const bool     INVERT_STEER  = false;   // flip if turning feels mirrored
-static const bool     DEBUG_MPU     = true;    // print live tilt / steering in loop
+static constexpr float FULL_LOCK = 32.f;
+static constexpr float CENTER_ZONE = 1.5f;
+static constexpr uint32_t REPORT_PERIOD = 10;
+static constexpr bool INVERT_STEER = false;
 
 // ------------------------------- Globals ------------------------------------
-BleGamepad bleGamepad("Cycle Bike Controller", "HomeLab", 100);
+static NimBLECharacteristic *angleCharacteristic;
+static const char *STEERING_SERVICE = "6a15ca10-8f42-4cc7-98e5-34cdb00c06c0";
+static const char *ANGLE_CHARACTERISTIC = "6a15ca11-8f42-4cc7-98e5-34cdb00c06c0";
 
 
-float    rollOffset   = 0.0f;   // neutral (bike upright) roll captured at boot
-float    filteredRoll = 0.0f;   // low-pass filtered roll, degrees
-bool     lastJump     = false;
-uint32_t lastReport   = 0;
+float gyroBias = 0.f;
+float yaw = 0.f;
+uint32_t lastReport = 0;
 
 // --------------------------- I2C auto-detection -----------------------------
 // Pin pairs probed at boot: this build's wiring first, then common ESP32-S3
@@ -340,35 +341,44 @@ static int micLevelPercent() {
 }
 
 // ------------------------------- Helpers ------------------------------------
-// Roll = rotation about the bike's forward axis, derived from the gravity
-// vector measured by the accelerometer (direct Wire access, clone-friendly).
-float readRollDeg() {
-  int16_t ax, ay, az;
-  mpuReadAccel(mpuAddr, &ax, &ay, &az);
-  return atan2f((float)ay, (float)az) * 180.0f / PI;
+// GYRO_ZOUT_H/L, +/-500 degrees/s. Board component side faces up.
+static bool readZ(float &rate) {
+  Wire.beginTransmission(mpuAddr);
+  Wire.write(0x47);
+  if (Wire.endTransmission(false) != 0 ||
+      Wire.requestFrom((uint16_t)mpuAddr, (size_t)2) != 2) return false;
+  const uint8_t high = Wire.read();
+  const int16_t raw = (high << 8) | Wire.read();
+  rate = raw / 65.5f;
+  return true;
 }
 
-// Average the sensor for ~1 s while the rider holds the bars straight.
-void calibrateNeutral() {
-  Serial.println(F("[MPU] Calibrating neutral - keep the bars straight..."));
-  const int samples = 100;
-  float sum = 0.0f;
-  for (int i = 0; i < samples; i++) {
-    sum += readRollDeg();
-    delay(10);
+static void calibrateNeutral() {
+  float sum = 0, rate;
+  unsigned count = 0;
+  while (count < 350) {
+    if (!readZ(rate) || fabsf(rate) > 10.f ||
+        (count && fabsf(rate - sum / count) > 2.5f)) {
+      count = 0;
+      sum = 0;
+    } else {
+      sum += rate;
+      ++count;
+    }
+    delay(4);
   }
-  rollOffset   = sum / samples;
-  filteredRoll = 0.0f;
-  Serial.print(F("[MPU] Neutral roll offset = "));
-  Serial.print(rollOffset, 2);
-  Serial.println(F(" deg"));
+  gyroBias = sum / count;
+  yaw = 0;
 }
 
 // ------------------------------- Setup --------------------------------------
 void setup() {
+  USB.productName("Cycle Bike Controller");
+  usbPad.begin();
   Serial.begin(115200);
+  USB.begin();
   uint32_t serialWait = millis();
-  while (!Serial && millis() - serialWait < 3000) delay(10);  // wait for USB CDC host
+  while (!Serial && millis() - serialWait < 500) delay(10);  // wait for USB CDC host
   delay(200);
   Serial.println();
   Serial.println(F("=== cycle_app :: ESP32-S3 BLE bike controller ==="));
@@ -403,7 +413,8 @@ void setup() {
 
   calibrateNeutral();
 
-  // --- INMP441 microphone (I2S) ---
+  // Native USB needs GPIO19/20 for data.
+#ifdef ENABLE_I2S_MIC
   pinMode(PIN_MIC_LR, INPUT);                 // channel select, driven externally
   Serial.printf("[MIC] L/R (GPIO%d) reads %d -> expecting %s channel\n",
                 PIN_MIC_LR, digitalRead(PIN_MIC_LR),
@@ -419,64 +430,65 @@ void setup() {
   }
 
 
-  // --- BLE gamepad ---
-  BleGamepadConfiguration config;
-  config.setAutoReport(false);             // we push reports ourselves at a fixed rate
-  config.setControllerType(CONTROLLER_TYPE_GAMEPAD);
-  config.setButtonCount(4);                // buttons 1..4 (button 1 = jump)
-  config.setWhichAxes(true, false, false,  // X only
-                      false, false, false, false, false);
-  config.setHatSwitchCount(0);
-  bleGamepad.begin(&config);
+#endif
+  NimBLEDevice::init("Gravel Bar");
+  auto server = NimBLEDevice::createServer();
+  server->advertiseOnDisconnect(true);
+  auto service = server->createService(STEERING_SERVICE);
+  angleCharacteristic = service->createCharacteristic(ANGLE_CHARACTERISTIC, NIMBLE_PROPERTY::NOTIFY);
+  service->start();
+  auto advertising = NimBLEDevice::getAdvertising();
+  advertising->addServiceUUID(STEERING_SERVICE);
+  advertising->enableScanResponse(true);
+  advertising->setName("Gravel Bar");
+  advertising->start();
 
-  Serial.println(F("[BLE] Advertising as 'Cycle Bike Controller'. Pair it in Windows."));
 }
 
 // ------------------------------- Loop ---------------------------------------
 void loop() {
-  // 1) read + low-pass filter the tilt
-  float roll = readRollDeg() - rollOffset;
-  filteredRoll += FILTER_ALPHA * (roll - filteredRoll);
-
-  // 2) map tilt -> X axis
-  float norm = filteredRoll / MAX_TILT_DEG;
-  if (INVERT_STEER) norm = -norm;
-  norm = constrain(norm, -1.0f, 1.0f);
-  int16_t axisX = (int16_t)(norm * AXIS_MAX);
-  if (abs(axisX) < AXIS_DEADZONE) axisX = 0;
-
-  // 3) jump button (active LOW)
-  bool jump = (digitalRead(PIN_BUTTON) == LOW);
-
-  // 4) microphone: drain DMA, track peak level
-  micUpdate();
-
-  // 5) debug: live sensor values once a second
-  if (DEBUG_MPU) {
-    static uint32_t lastDebug = 0;
-    if (millis() - lastDebug >= 1000) {
-      lastDebug = millis();
-      Serial.printf("[MPU] tilt=%7.2f deg  filt=%7.2f deg  steer=%6d  jump=%d  mic=%3d%%\n",
-                    roll + rollOffset, filteredRoll, axisX, jump ? 1 : 0,
-                    micLevelPercent());
-    }
+  static uint32_t lastUs = 0, lastPress = 0, lastDebug = 0;
+  static bool centering = false;
+  const uint32_t now = millis();
+  const uint32_t us = micros();
+  const float dt = (us - lastUs) * 1e-6f;
+  lastUs = us;
+  float raw = 0;
+  const bool valid = readZ(raw);
+  if (digitalRead(PIN_BUTTON) == LOW) {
+    lastPress = now;
+    centering = true;
+  }
+  if (centering) {
+    // Ignore movement from pressing and releasing the physical button.
+    yaw = 0.f;
+    if (now - lastPress >= 300) centering = false;
+  } else if (valid && dt < .05f) {
+    const float rate = raw - gyroBias;
+    // Learn slow thermal drift only while stationary. Holding a turn
+    // must preserve the angle, even with zero angular velocity.
+    if (fabsf(rate) < .45f) gyroBias += rate * dt * .4f;
+    else yaw -= rate * dt;  // clockwise as viewed from above = right
   }
 
-  if (bleGamepad.isConnected()) {
-    if (millis() - lastReport >= REPORT_PERIOD) {
-      lastReport = millis();
-
-      bleGamepad.setAxes(axisX);            // X axis
-      if (jump != lastJump) {               // only touch the button on change
-        if (jump) bleGamepad.press(BUTTON_1);
-        else      bleGamepad.release(BUTTON_1);
-        lastJump = jump;
-      }
-      bleGamepad.sendReport();
+  float axis = constrain((fabsf(yaw) - CENTER_ZONE) / (FULL_LOCK - CENTER_ZONE), 0.f, 1.f);
+  if ((yaw < 0) != INVERT_STEER) axis = -axis;
+  if (!valid || fabsf(yaw) > 90.f) axis = 0;
+  if (now - lastReport >= REPORT_PERIOD) {
+    lastReport = now;
+    if (USB) usbPad.send(lroundf(axis * 127), 0, 0, 0, 0, 0, 0, 0);
+    // Signed centidegrees and normalized steering. Invalid readings
+    // are explicit so a disconnected MPU cannot leave a turn latched.
+    if (NimBLEDevice::getServer()->getConnectedCount()) {
+      const int16_t angle = !valid ? INT16_MIN : fabsf(yaw) > 90.f ? INT16_MAX : (int16_t)lroundf(yaw * 100);
+      const int16_t packet[] = {angle, (int16_t)lroundf(axis * 32767)};
+      angleCharacteristic->notify(reinterpret_cast<const uint8_t*>(packet), sizeof(packet));
     }
-  } else {
-    lastJump = false;   // forget button state while disconnected
   }
-
-  delay(2);   // ~500 Hz sensor sampling
+  if (Serial && now - lastDebug >= 200) {
+    lastDebug = now;
+    Serial.printf("MPU SDA=%d SCL=%d ok=%d Z=%.2f bias=%.2f yaw=%.2f X=%.3f\n",
+                  i2cSda, i2cScl, valid, raw, gyroBias, yaw, axis);
+  }
+  delay(2);
 }

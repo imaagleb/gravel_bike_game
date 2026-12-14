@@ -36,7 +36,7 @@ ESP32-S3 (input)  ──BLE HID──▶  Godot (game)  ──UDP :5005──▶
 
 | Layer | Responsibility | Tech |
 |-------|----------------|------|
-| **Controller** | Reads handlebar tilt + buttons, advertises itself as a Bluetooth gamepad | ESP32-S3, MPU6050, PlatformIO |
+| **Controller** | Reads handlebar yaw and BOOT over USB or BLE HID | ESP32-S3, MPU6050, PlatformIO |
 | **Game** | Rides a 3D bike on a procedural road; computes gradient & surface; streams them over UDP | Godot 4.x (GDScript) |
 | **Bridge** | Converts the UDP stream into FTMS `0x11` resistance commands for the trainer | Python, `bleak`, `asyncio` |
 
@@ -74,7 +74,7 @@ Each folder has its own README with the details.
 > `--dry-run`), then add the ESP32 and the trainer.
 
 **1 · Flash the controller** — open `esp32_gamepad/` in VS Code (PlatformIO) and
-Upload. Then pair **“Cycle Bike Controller”** in Windows Bluetooth settings.
+Upload. Power the board, enable Bluetooth and click **Подключить** under **Датчик угла руля** in the game.
 Details → [`esp32_gamepad/README.md`](esp32_gamepad/README.md).
 
 **2 · Start the bridge**
@@ -88,15 +88,18 @@ python bridge.py               # real run (scans for "T110")
 
 **3 · Play** — open `godot/project.godot` in Godot 4.x and press **F5**.
 
-Connect the Xbox controller to Windows via USB or Bluetooth. The game detects
-controllers when plugged in, including during a ride.
+Select Keyboard, Gamepad or ESP32 in the main menu. The selection persists.
+ESP32 uses the Bluetooth handlebar for steering and keyboard for other ride
+controls. Hold the right mouse button to look around. The coastal route
+guides the rider along the road and allows two metres of steering either side.
 
 | Action | Xbox | ESP32 | Keyboard |
 |--------|------|-------|----------|
-| Steer left / right | Right stick | Handlebar tilt | `A` / `D` |
-| Accelerate / brake without trainer | Left stick up / down | — | ↑ / ↓ |
-| Lean forward / back | Left stick up / down (hold LB on the ground without a trainer) | — | `W` / `S` |
-| Jump | X | BOOT button | `Space` |
+| Steer left / right | Right stick | Horizontal turn (gyro Z) | `A` / `D` |
+| Accelerate / brake without trainer | Left stick up / down | ↑ / ↓ | ↑ / ↓ |
+| Lean forward / back | Left stick up / down (hold LB on the ground without a trainer) | `W` / `S` | `W` / `S` |
+| Center steering | — | BOOT button | — |
+| Jump | X | `Space` | `Space` |
 | Cycle camera | Y | — | `C` |
 | Rear, close, cockpit, side, overhead | — | — | `1` to `5` |
 | Pause / resume | Menu | — | `Esc` |

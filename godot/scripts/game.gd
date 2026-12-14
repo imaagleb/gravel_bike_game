@@ -189,55 +189,51 @@ func _physics_process(delta: float) -> void:
 		_resume.text = "Свободный заезд"
 		return
 	_update_speed(delta)
+	if Trainer.cadence_active:
+		bike.cadence = Trainer.pedal_rpm()
 	_update_camera(delta)
 
 
 # --- Input (created at runtime so the project loads without editor setup) ----
 func _setup_input_map() -> void:
+	# InputMap survives scene changes, so remove bindings from the previous ride.
+	for action in ["steer_left", "steer_right", "stick_forward", "stick_back",
+			"balance_mode", "accelerate", "brake", "lean_forward", "lean_back", "jump"]:
+		_ensure_action(action)
+		InputMap.action_erase_events(action)
 	_add_joy_button("ui_accept", JOY_BUTTON_A)
 	_add_joy_button("ui_cancel", JOY_BUTTON_B)
 	_add_joy_button("ui_up", JOY_BUTTON_DPAD_UP)
 	_add_joy_button("ui_down", JOY_BUTTON_DPAD_DOWN)
 	_add_joy_button("ui_left", JOY_BUTTON_DPAD_LEFT)
 	_add_joy_button("ui_right", JOY_BUTTON_DPAD_RIGHT)
-	_add_joy_motion("steer_left", JOY_AXIS_RIGHT_X, -1.0)
-	_add_joy_motion("steer_right", JOY_AXIS_RIGHT_X, 1.0)
-	_add_joy_motion("stick_forward", JOY_AXIS_LEFT_Y, -1.0)
-	_add_joy_motion("stick_back", JOY_AXIS_LEFT_Y, 1.0)
-	_add_joy_button("balance_mode", JOY_BUTTON_LEFT_SHOULDER)
-	_add_key("accelerate", KEY_UP)
-	_add_key("brake", KEY_DOWN)
+	if RideControls.mode == RideControls.Mode.GAMEPAD:
+		_add_joy_motion("steer_left", JOY_AXIS_RIGHT_X, -1.0)
+		_add_joy_motion("steer_right", JOY_AXIS_RIGHT_X, 1.0)
+		_add_joy_motion("stick_forward", JOY_AXIS_LEFT_Y, -1.0)
+		_add_joy_motion("stick_back", JOY_AXIS_LEFT_Y, 1.0)
+		_add_joy_button("balance_mode", JOY_BUTTON_LEFT_SHOULDER)
+		_add_joy_button("jump", JOY_BUTTON_X)
+		_add_joy_button("brake", JOY_BUTTON_B)
+	else:
+		if RideControls.mode == RideControls.Mode.KEYBOARD:
+			_add_key("steer_left", KEY_A)
+			_add_key("steer_right", KEY_D)
+		_add_key("accelerate", KEY_UP)
+		_add_key("brake", KEY_DOWN)
+		_add_key("lean_forward", KEY_W)
+		_add_key("lean_back", KEY_S)
+		_add_key("jump", KEY_SPACE)
 	_add_joy_motion("map_left", JOY_AXIS_LEFT_X, -1.)
 	_add_joy_motion("map_right", JOY_AXIS_LEFT_X, 1.)
 	_add_joy_motion("map_up", JOY_AXIS_LEFT_Y, -1.)
 	_add_joy_motion("map_down", JOY_AXIS_LEFT_Y, 1.)
-	_add_key("lean_forward", KEY_W)
-	_add_key("lean_back", KEY_S)
-	_add_joy_button("jump", JOY_BUTTON_X)
 	_add_joy_button("next_camera", JOY_BUTTON_Y)
 	_add_joy_button("pause_ride", JOY_BUTTON_START)
 	_add_key("next_camera", KEY_C)
 	_add_key("pause_ride", KEY_ESCAPE)
 	for i in VIEWS.size():
 		_add_key("camera_%d" % i, KEY_1 + i)
-	_update_controllers()
-	Input.joy_connection_changed.connect(_update_controllers)
-	_add_key("steer_left", KEY_A)
-	_add_key("steer_right", KEY_D)
-	_add_key("jump", KEY_SPACE)
-
-
-func _update_controllers(_id := -1, _connected := false) -> void:
-	# Keep the handlebar's X axis and BOOT button separate from Xbox inputs.
-	for action in ["steer_left", "steer_right", "jump"]:
-		for event in InputMap.action_get_events(action):
-			if event.device >= 0 and (event is InputEventJoypadMotion or event is InputEventJoypadButton):
-				InputMap.action_erase_event(action, event)
-	for id in Input.get_connected_joypads():
-		if Input.get_joy_name(id).containsn("Cycle Bike Controller"):
-			_add_joy_motion("steer_left", JOY_AXIS_LEFT_X, -1.0, id)
-			_add_joy_motion("steer_right", JOY_AXIS_LEFT_X, 1.0, id)
-			_add_joy_button("jump", JOY_BUTTON_A, id)
 
 
 func _ensure_action(name: String) -> void:
@@ -338,7 +334,7 @@ func _setup_camera() -> void:
 	cam = Camera3D.new()
 	add_child(cam)
 	cam.current = true
-	# Захватываем мышь, чтобы вращение работало без кликов
+	# Обзор с зажатой правой кнопкой мыши.
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
@@ -366,7 +362,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		for i in VIEWS.size():
 			if event.is_action_pressed("camera_%d" % i):
 				_select_view(i)
-	elif event is InputEventMouseMotion and _view != COCKPIT:
+	elif event is InputEventMouseMotion and _view != COCKPIT and event.button_mask & MOUSE_BUTTON_MASK_RIGHT:
 		# X (горизонталь) инвертирована по запросу; Y (вертикаль) — как есть.
 		_cam_yaw -= event.relative.x * 0.004
 		_cam_pitch += event.relative.y * 0.004
@@ -532,7 +528,7 @@ func _show_map(open: bool) -> void:
 	_pause_buttons.visible = not open
 	_map_panel.visible = open
 	if open:
-		_route_button.text = "Завершить маршрут · " + terrain.coast.progress_text() if terrain.coast.active else "▶ Вдоль моря  ·  30 мин  ·  Уклон до 1,2%  ·  Авторуль  ·  A / Enter"
+		_route_button.text = "Завершить маршрут · " + terrain.coast.progress_text() if terrain.coast.active else "▶ Вдоль моря · 30 мин · Авторуль с подруливанием · A / Enter"
 		_map.overview()
 	else:
 		_map_button.grab_focus()
@@ -598,19 +594,29 @@ func _quit_game() -> void:
 
 
 # --- Per-frame logic --------------------------------------------------------
+static func _coast_deceleration(speed: float, crr: float, grade: float) -> float:
+	return .12 + 9.81 * crr + .005 * speed * speed + clampf(9.81 * grade, -3., 3.)
+
+
 func _update_speed(delta: float) -> void:
 	var front_only: bool = bike.on_front_wheel()
-	if _trainer_ride and not front_only:
-		bike.speed = Trainer.speed_mps()
+	var trainer_drive := _trainer_ride and not front_only
+	if trainer_drive:
 		bike.cadence = Trainer.pedal_rpm()
-		return
+		if Trainer.status != "connected" or not Trainer.has_speed():
+			bike.speed = 0.
+			return
+		if Trainer.speed_mps() >= bike.speed:
+			bike.speed = Trainer.speed_mps()
+			return
 	if bike.airborne:
 		return
 	var drive := Input.get_axis("brake", "accelerate")
 	if not _trainer_ride and (terrain.coast.active or not Input.is_action_pressed("balance_mode")):
 		drive += Input.get_axis("stick_back", "stick_forward")
 	drive = clampf(drive, -1., 0. if front_only else 1.)
-	bike.cadence = 0.
+	if not trainer_drive:
+		bike.cadence = 0.
 	if bike.speed <= 0. and drive <= 0.:
 		return
 	var fwd: Vector3 = bike.forward_dir()
@@ -619,14 +625,19 @@ func _update_speed(delta: float) -> void:
 	var grad: float = terrain.gradient_along(x, z, fwd.x, fwd.z)
 	var sid: int = terrain.surface_at(x, z)
 	var crr: float = terrain.rolling_resistance(sid)
+	var deceleration := _coast_deceleration(bike.speed, crr, grad)
+	if trainer_drive:
+		# The flywheel may spin down much faster than a bike on the road.
+		# Brake can shed the extra virtual speed down to the trainer speed.
+		var loss := maxf(.04, deceleration) + BRAKING * Input.get_action_strength("brake")
+		bike.speed = maxf(Trainer.speed_mps(), bike.speed - loss * delta)
+		return
 
 	# Stick travel sets the desired speed. Below that speed apply pedal force;
 	# releasing the stick allows freewheeling, pulling back adds braking.
 	var target := MAX_SPEED * maxf(drive, 0.)
 	var effort := clampf((target - bike.speed) * 1.6, 0., ACCELERATION)
-	var resistance: float = .22 + 9.81 * crr + .009 * bike.speed * bike.speed
-	var slope := clampf(9.81 * grad, -3., 3.)
-	var acceleration := effort + BRAKING * minf(drive, 0.) - resistance - slope
+	var acceleration := effort + BRAKING * minf(drive, 0.) - deceleration
 	if front_only:
 		acceleration = minf(acceleration, 0.)
 	bike.speed = clampf(bike.speed + acceleration * delta, 0., MAX_SPEED)
@@ -729,16 +740,20 @@ func _update_udp(delta: float) -> void:
 	var load_status := ""
 	if _trainer_ride:
 		load_status = "T110 · %.1f км/ч ×%.1f\n%s" % [Trainer.measured_kmh(), Trainer.speed_factor, Trainer.resistance_status()]
+	if Trainer.cadence_active and not Trainer.external_cadence:
+		load_status = "BK6LC · %s\n%s" % [Trainer.cadence_description(), load_status]
+	if RideControls.mode == RideControls.Mode.ESP32:
+		load_status += "\nРуль · " + Handlebar.description()
 	if terrain.coast.active:
 		load_status += "\n" + terrain.coast.progress_text()
 		if _trainer_ride and bike.speed <= 0.:
 			load_status += "\nТаймер остановлен · Крутите педали"
 	if not _trainer_ride and bike.speed == 0. and not bike.airborne and not bike.at_shore:
-		load_status += "\nРазгон · Левый стик ↑ или клавиша ↑"
+		load_status += "\nРазгон · Левый стик ↑" if RideControls.mode == RideControls.Mode.GAMEPAD else "\nРазгон · Клавиша ↑"
 	if bike.at_shore:
 		load_status += "\nБерег · Поверните к суше или найдите мост"
 	if terrain.near_big_jump(Vector2(x, z)) and bike.trick == BikeScript.Trick.NONE:
-		load_status += "\nБэкфлип · Удерживайте левый стик ↓ / S в воздухе"
+		load_status += "\nБэкфлип · Удерживайте левый стик ↓ в воздухе" if RideControls.mode == RideControls.Mode.GAMEPAD else "\nБэкфлип · Удерживайте S в воздухе"
 	hud.refresh(kmh, grad_pct, sid, bike.global_position.y - terrain.SEA_LEVEL, SURFACE_NAMES, load_status)
 
 

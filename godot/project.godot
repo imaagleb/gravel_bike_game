@@ -13,6 +13,7 @@ config_version=5
 compatibility/default_parent_skeleton_in_mesh_instance_3d=true
 
 [application]
+boot_splash/show_image=false
 config/icon="res://gravel.png"
 
 config/name="cycle_app"
@@ -23,6 +24,8 @@ config/features=PackedStringArray("4.7", "Forward Plus")
 [autoload]
 
 Trainer="*res://scripts/trainer.gd"
+Handlebar="*res://scripts/handlebar.gd"
+RideControls="*res://scripts/ride_controls.gd"
 
 _mcp_game_helper="*res://addons/godot_ai/runtime/game_helper.gd"
 

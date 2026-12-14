@@ -24,6 +24,7 @@ var manual_drive := false
 var route: RefCounted
 var heading := 0.0             # facing angle (radians, 0 = +Z)
 var steer := 0.0
+var _lane_offset := 0.
 var airborne := false          # true while a jump is off the ground
 var balance_pitch := 0.0       # relative to the terrain; negative lifts the front
 var _pitch_rate := 0.0
@@ -104,7 +105,7 @@ func _physics_process(delta: float) -> void:
 		follow_route(delta)
 		_animate_drive(speed * delta, delta)
 		return
-	steer = Input.get_axis("steer_left", "steer_right")
+	steer = RideControls.steering()
 
 	# Steering: A turns left, D turns right (heading drives facing + motion).
 	# The chase camera looks along +Z, so screen-right = world -X, hence the
@@ -112,7 +113,7 @@ func _physics_process(delta: float) -> void:
 	# Less steering authority when the front wheel is unloaded or in flight.
 	var grip := 1. - .32 * smoothstep(.08, .6, -balance_pitch)
 	if not airborne and not Input.is_action_just_pressed("jump"):
-		heading -= steer * TURN_RATE * grip * delta
+		heading -= steer * TURN_RATE * grip * smoothstep(0., 1.2, speed) * delta
 	rotation.y = heading
 	var fwd := forward_dir()
 
@@ -178,9 +179,17 @@ func follow_route(delta: float) -> void:
 	var point: Vector2 = route.at(d)
 	var tangent: Vector2 = (route.at(d + 2.) - route.at(d - 2.)).normalized()
 	var ahead: Vector2 = (route.at(d + 8.) - point).normalized()
-	heading = atan2(tangent.x, tangent.y)
+	# Follow the coastline while allowing the rider to steer across the road.
+	if d == 0.:
+		_lane_offset = 0.
+	var previous := _lane_offset
+	steer = RideControls.steering()
+	var travel := speed * delta
+	_lane_offset = clampf(previous + steer * travel * .35, -2., 2.)
+	point += Vector2(-tangent.y, tangent.x) * _lane_offset
+	heading = atan2(tangent.x, tangent.y) - atan2(_lane_offset - previous, maxf(travel, .001))
 	rotation.y = heading
-	steer = clampf(tangent.angle_to(ahead) * speed * .42, -1., 1.)
+	steer = clampf(steer + tangent.angle_to(ahead) * speed * .42, -1., 1.)
 	global_position = Vector3(point.x, ground_height.call(point.x, point.y) + GROUND_OFFSET, point.y)
 	_update_slope_alignment(delta, forward_dir())
 
@@ -193,7 +202,7 @@ func on_front_wheel() -> bool:
 func _animate_drive(metres: float, delta: float) -> void:
 	_model.roll(metres / WHEEL_RADIUS)
 	# Separate thresholds prevent cadence/speed jitter from lifting the foot.
-	_foot_down = not airborne and speed < (.38 if _foot_down else .12)
+	_foot_down = not airborne and cadence <= 0. and speed < (.38 if _foot_down else .12)
 	_stop_progress = move_toward(_stop_progress, 1. if _foot_down else 0.,
 		delta / (.43 if _foot_down else .24))
 	var support := smoothstep(0., 1., _stop_progress)
