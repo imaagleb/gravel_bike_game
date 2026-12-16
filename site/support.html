@@ -1,0 +1,214 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="Graveloop — indoor cycling game"><title>Support | graveloop.</title><link rel="icon" href="assets/logo.svg" type="image/svg+xml"><link rel="stylesheet" href="styles.css"></head><body><a class="skip" href="#main">Skip to content</a><header class="nav"><a class="brand" href="index.html"><img src="assets/logo.svg" alt="" width="42" height="42">graveloop.</a><button class="nav-toggle" aria-expanded="false" aria-controls="navigation">Menu</button><nav id="navigation" class="nav-links" aria-label="Main navigation"><a href="index.html" >Home</a><a href="game.html" >Game</a><a href="world.html" >World</a><a href="hardware.html" >Hardware</a><a href="journal.html" >Journal</a><a href="support.html" aria-current="page" >Support</a><a href="download.html" class="nav-download">Download</a><a href="index.html" lang="en">EN</a></nav></header><main id="main"><section class="intro"><p class="eyebrow">06 / SUPPORT</p><h1>SETUP & SUPPORT.</h1><p class="lead">Инструкции по подключению, управлению и запуску из исходников.</p></section><section class="section" id="how">
+    <div class="container">
+      <div class="section-head">
+        <span class="section-kicker">Архитектура</span>
+        <h2>Три слоя, одна цепочка данных</h2>
+        <p>Ввод с руля превращается в сопротивление станка за доли секунды.</p>
+      </div>
+
+      <div class="pipeline" role="img" aria-label="Цепочка: ESP32-S3, Godot, Python-мост, Magene T110">
+        <div class="pipe-node">
+          <span class="pipe-icon">🎮</span>
+          <strong>ESP32-S3</strong>
+          <span>BLE «Gravel Bar»</span>
+        </div>
+        <div class="pipe-arrow"><span>BLE</span></div>
+        <div class="pipe-node">
+          <span class="pipe-icon">🚵</span>
+          <strong>Godot 4.x</strong>
+          <span>игра и физика</span>
+        </div>
+        <div class="pipe-arrow"><span>UDP :5005</span></div>
+        <div class="pipe-node">
+          <span class="pipe-icon">🐍</span>
+          <strong>Python-мост</strong>
+          <span>bleak · asyncio</span>
+        </div>
+        <div class="pipe-arrow"><span>BLE FTMS 0x11</span></div>
+        <div class="pipe-node">
+          <span class="pipe-icon">⚙️</span>
+          <strong>Magene T110</strong>
+          <span>смарт-станок</span>
+        </div>
+      </div>
+
+      <div class="cards three">
+        <article class="card">
+          <div class="card-num">01</div>
+          <h3>Датчик угла руля</h3>
+          <p>
+            ESP32-S3 с MPU6050 читает поворот руля гироскопом и подключается
+            к игре напрямую по BLE — без сопряжения с Windows.
+            Кнопка BOOT возвращает руль в центр.
+          </p>
+          <div class="tech-chips"><span>ESP32-S3</span><span>MPU6050</span><span>NimBLE</span></div>
+        </article>
+        <article class="card">
+          <div class="card-num">02</div>
+          <h3>Игра на Godot</h3>
+          <p>
+            Остров с холмами, побережьем, озером, реками и прыжковыми рампами.
+            Игра считает градиент и покрытие и шлёт их по UDP 5 раз в секунду
+            на <code>127.0.0.1:5005</code>.
+          </p>
+          <div class="tech-chips"><span>GDScript</span><span>3D</span><span>Процедурный мир</span></div>
+        </article>
+        <article class="card">
+          <div class="card-num">03</div>
+          <h3>Мост к станку</h3>
+          <p>
+            Python-скрипт на <code>bleak</code> превращает поток UDP в команды
+            FTMS <code>0x11</code>. Градиент ограничен ±6 % — пределом Magene T110.
+            Мост также читает каденс с датчика.
+          </p>
+          <div class="tech-chips"><span>Python 3.10+</span><span>bleak</span><span>FTMS</span></div>
+        </article>
+      </div>
+    </div>
+  </section><section class="section section-alt" id="hardware">
+    <div class="container">
+      <div class="section-head">
+        <span class="section-kicker">Железо</span>
+        <h2>Что нужно для заезда</h2>
+      </div>
+      <div class="table-wrap">
+        <table class="spec-table">
+          <thead>
+            <tr><th>Компонент</th><th>Модель</th><th>Примечания</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Смарт-станок</td>
+              <td><strong>Magene T110</strong></td>
+              <td>Только BLE FTMS (без ANT+); симулируемый градиент до ±6 %</td>
+            </tr>
+            <tr>
+              <td>Датчик каденса</td>
+              <td><strong>BLE-каденс-датчик</strong></td>
+              <td>Имя устройства задаётся флагом <code>--cadence</code> в мосте</td>
+            </tr>
+            <tr>
+              <td>Контроллер руля</td>
+              <td><strong>ESP32-S3 + MPU6050</strong></td>
+              <td>Гироскоп Z меряет поворот руля; BLE-имя «Gravel Bar», прошивка PlatformIO</td>
+            </tr>
+            <tr>
+              <td>ПК</td>
+              <td><strong>Windows · Godot 4.x · Python 3.10+</strong></td>
+              <td>Запускает игру и мост; Bluetooth обязателен</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="pin-grid">
+        <div class="card pin-card">
+          <h3>Распиновка MPU6050</h3>
+          <ul class="pin-list">
+            <li><span>VCC</span><b>3V3</b></li>
+            <li><span>GND</span><b>GND</b></li>
+            <li><span>SDA</span><b>GPIO 36</b></li>
+            <li><span>SCL</span><b>GPIO 37</b></li>
+            <li><span>AD0</span><b>GND (0x68)</b></li>
+            <li><span>BOOT</span><b>GPIO 0 — центр руля</b></li>
+          </ul>
+          <p class="pin-note">Плата стоит на руле плашком, компоненты вверх. Мёртвая зона — 1,5°, полный поворот — 32°.</p>
+        </div>
+        <div class="card pin-card">
+          <h3>Подключение контроллера</h3>
+          <ul class="pin-list">
+            <li><span>Сопряжение Windows</span><b>не нужно</b></li>
+            <li><span>Канал связи</span><b>BLE, 10 мс</b></li>
+            <li><span>Калибровка</span><b>3 с ровно</b></li>
+            <li><span>Рецентровка</span><b>BOOT + 0,3 с</b></li>
+            <li><span>Формат</span><b>2 × int16 LE</b></li>
+            <li><span>Сброс руля</span><b>250 мс без пакетов</b></li>
+          </ul>
+          <p class="pin-note">Ножки GPIO 19/20 оставь свободными для USB: микрофон I2S отключён.</p>
+        </div>
+      </div>
+    </div>
+  </section><section class="section section-alt" id="quickstart">
+    <div class="container">
+      <div class="section-head">
+        <span class="section-kicker">Запуск</span>
+        <h2>Быстрый старт</h2>
+        <p>Игру можно попробовать вообще без железа: клавиатура и <code>--dry-run</code>.</p>
+      </div>
+
+      <div class="steps">
+        <article class="step">
+          <div class="step-num">1</div>
+          <div class="step-body">
+            <h3>Прошейте контроллер</h3>
+            <p>Откройте папку <code>esp32_gamepad/</code> в VS Code с PlatformIO и нажмите Upload. Сопрягать с Windows не нужно — игра сама подключится к <strong>«Gravel Bar»</strong> по BLE.</p>
+            <div class="code-block">
+              <pre><code>pio run -e esp32-s3-devkitc-1 -t upload
+pio device monitor -b 115200</code></pre>
+              <button class="copy-btn" type="button" aria-label="Скопировать команды">Копировать</button>
+            </div>
+          </div>
+        </article>
+
+        <article class="step">
+          <div class="step-num">2</div>
+          <div class="step-body">
+            <h3>Запустите Python-мост</h3>
+            <p>Режим <code>--dry-run</code> проверяет поток без станка. Обычный запуск ищет BLE-устройство с «T110» в имени и автоматически переподключается при обрыве.</p>
+            <div class="code-block">
+              <pre><code>cd bridge
+pip install -r requirements.txt
+python bridge.py --dry-run   # без станка
+python bridge.py             # реальный заезд</code></pre>
+              <button class="copy-btn" type="button" aria-label="Скопировать команды">Копировать</button>
+            </div>
+          </div>
+        </article>
+
+        <article class="step">
+          <div class="step-num">3</div>
+          <div class="step-body">
+            <h3>Поехали</h3>
+            <p>Откройте <code>godot/project.godot</code> в Godot 4.x и нажмите <strong>F5</strong>. В меню подключите T110 (и при желании каденс-датчик с рулём ESP32), затем «Начать заезд» или маршрут «Маршруты · 30 мин».</p>
+            <div class="code-block">
+              <pre><code>cd bridge
+python test_protocol.py     # → ALL OK</code></pre>
+              <button class="copy-btn" type="button" aria-label="Скопировать команды">Копировать</button>
+            </div>
+          </div>
+        </article>
+      </div>
+
+      <div class="callout">
+        <strong>Важно:</strong> держите <code>bridge.exe</code> рядом с экспортированной игрой — он запускается автоматически. Перед стартом разбудите T110 и закройте другие приложения, подключённые к станку.
+      </div>
+    </div>
+  </section><section class="section" id="controls">
+    <div class="container">
+      <div class="section-head">
+        <span class="section-kicker">Управление</span>
+        <h2>Руль, геймпад или клавиатура</h2>
+        <p>Режим выбирается в меню игры: клавиатура, геймпад или датчик угла руля ESP32.</p>
+      </div>
+      <div class="table-wrap">
+        <table class="spec-table controls-table">
+          <thead>
+            <tr>
+              <th>Действие</th>
+              <th>Клавиатура</th>
+              <th>Xbox-геймпад</th>
+              <th>Руль ESP32</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td>Поворот</td><td><kbd>A</kbd> / <kbd>D</kbd></td><td>Правый стик</td><td>Наклон руля</td></tr>
+            <tr><td>Разгон / тормоз (без станка)</td><td><kbd>↑</kbd> / <kbd>↓</kbd></td><td>Левый стик · <kbd>LB</kbd></td><td>—</td></tr>
+            <tr><td>Наклон</td><td><kbd>W</kbd> / <kbd>S</kbd></td><td>Левый стик</td><td>—</td></tr>
+            <tr><td>Прыжок</td><td><kbd>Space</kbd></td><td><kbd>X</kbd></td><td><kbd>BOOT</kbd> — центр</td></tr>
+            <tr><td>Камера</td><td><kbd>C</kbd></td><td><kbd>Y</kbd></td><td>—</td></tr>
+            <tr><td>Пауза</td><td><kbd>Esc</kbd></td><td><kbd>Menu</kbd></td><td>—</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section></main><footer><span>graveloop. / Independent cycling game</span><a href="https://github.com/imaagleb/graveloop">GitHub ↗</a></footer><script src="script.js"></script></body></html>
