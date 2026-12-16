@@ -3,11 +3,11 @@ extends Control
 const Preview := preload("res://scripts/menu_preview.gd")
 const RIDE_SCENE := "res://scenes/main.tscn"
 const BRIDGE_EXE := "bridge.exe"
-const INK := Color("09232c")
+const INK := Color("101319")
 const TEXT := Color("f6fff9")
 const MUTED := Color("bad1d0")
-const LIME := Color("d3ff52")
-const MINT := Color("52e1c4")
+const LIME := Color("487fff")
+const MINT := Color("a4b5cc")
 const VIEWS := [.68, 1.65, 2.56, .12]
 
 var preview := Preview.new()
@@ -50,7 +50,7 @@ func _ready() -> void:
 		_profile.append(y)
 	add_child(ui)
 	ui.draw.connect(_art)
-	_text(ui, "GRAVEL", 119, 36, 28, TEXT, true)
+	_text(ui, "graveloop.", 119, 36, 28, TEXT, true)
 	_text(ui, "СВОБОДНЫЙ ЗАЕЗД", 112, 145, 15, LIME, true)
 	_text(ui, "Лесные тропы", 60, 174, 56, TEXT, true)
 	_text(ui, "Открытый мир   /   Гравий и трава", 65, 255, 19, MUTED)
@@ -97,8 +97,8 @@ func _ready() -> void:
 		option.button_group = group
 		option.add_theme_stylebox_override("pressed", _style(LIME, LIME, 12))
 		option.add_theme_stylebox_override("hover_pressed", _style(LIME, LIME, 12))
-		option.add_theme_color_override("font_pressed_color", INK)
-		option.add_theme_color_override("font_hover_pressed_color", INK)
+		option.add_theme_color_override("font_pressed_color", TEXT)
+		option.add_theme_color_override("font_hover_pressed_color", TEXT)
 		option.button_pressed = RideControls.mode == i
 		_mode_buttons.append(option)
 	if RideControls.mode == RideControls.Mode.ESP32 and not Handlebar.active:
@@ -212,7 +212,7 @@ func _sync_status() -> void:
 func _panel(node: Panel, dimensions: Vector2) -> void:
 	ui.add_child(node)
 	node.size = dimensions
-	node.add_theme_stylebox_override("panel", _style(Color("09232cef"), Color("ffffff36"), 18))
+	node.add_theme_stylebox_override("panel", _style(Color("101319ef"), Color("ffffff36"), 18))
 
 
 func _text(parent: Control, value: String, x: int, y: int, pixels: int, color: Color, heavy := false) -> Label:
@@ -236,8 +236,8 @@ func _button(parent: Control, title: String, rect: Rect2, action: Callable, prim
 	btn.add_theme_font_override("font", bold)
 	btn.add_theme_font_size_override("font_size", 25 if primary or title.length() == 1 else 15)
 	for state in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
-		btn.add_theme_color_override(state, INK if primary else TEXT)
-	var fill := LIME if primary else Color("23505a")
+		btn.add_theme_color_override(state, TEXT)
+	var fill := LIME if primary else Color("202631")
 	var radius := 17 if primary else 12
 	for state in ["normal", "hover", "pressed", "disabled"]:
 		var c := fill
@@ -262,8 +262,7 @@ func _art() -> void:
 	var shadow := Color(INK,.66)
 	var clear := Color(INK,0)
 	ui.draw_polygon(PackedVector2Array([Vector2(0,h-140),Vector2(w,h-140),Vector2(w,h),Vector2(0,h)]), PackedColorArray([clear,clear,shadow,shadow]))
-	ui.draw_colored_polygon(PackedVector2Array([Vector2(63,66),Vector2(84,36),Vector2(92,48),Vector2(79,66)]), LIME)
-	ui.draw_colored_polygon(PackedVector2Array([Vector2(84,66),Vector2(99,45),Vector2(113,66)]), MINT)
+	ui.draw_texture_rect(preload("res://graveloop.svg"), Rect2(60, 29, 52, 48), false)
 	ui.draw_line(Vector2(65,155),Vector2(99,155),LIME,3)
 	var low := _profile[0]
 	var high := low
