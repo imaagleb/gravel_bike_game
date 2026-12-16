@@ -60,7 +60,7 @@ func _ready() -> void:
 	_text(ui, "100 м", 243, 458, 14, MUTED)
 	_text(ui, "200 м", 416, 458, 14, MUTED)
 	_play = _button(ui, "Начать заезд", Rect2(64, 515, 230, 72), _start_ride, true)
-	_routes = _button(ui, "Маршруты · 30 мин", Rect2(304, 515, 170, 72), _start_ride.bind(true))
+	_routes = _button(ui, "Маршруты · 16", Rect2(304, 515, 170, 72), _start_ride.bind(true))
 	_play.name = "Play"
 	_lbl_hint = _text(ui, "", 65, 598, 15, MUTED)
 	_controls = _text(ui, "", 65, 650, 15, TEXT)

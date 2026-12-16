@@ -117,14 +117,23 @@ Try the pink ramp 45 m ahead for extra airtime.
 
 ## Island and navigation
 
-Choose **Маршруты · 30 мин** from the main menu or **Карта острова**
-from pause. Select **Вдоль моря** with the mouse, Xbox A or Enter. The
-lime line follows a 13 km coastal loop with grades below 1.2%. Steering
-is automatic. Speed comes from the trainer with your selected multiplier,
-or from the usual manual speed controls when riding without a trainer.
-The timer counts 30 minutes of movement, repeating the loop if needed.
+Choose **Маршруты · 16** from the main menu or **Карта и маршруты**
+from pause. Preview a course by clicking its name or cycling with Q/E or
+LB/RB. Press Enter, Xbox A or the start button to ride the highlighted loop.
+The six easy rides include the original coast route and five gravel loops
+with grades up to 2.7%. Five intermediate road circuits reach about 6.2%.
+Five hard loops have longer climbs with peak grades from 8.2% to 12%.
+The T110 bridge caps the grade sent to the trainer at 6%. All rides last
+20–30 minutes. Elevation gain and distance on the start button are per lap.
+The timer counts moving time, repeating the loop if needed.
 Return to the map to leave the route early. The finish screen shows
 the total in-game distance.
+
+In free ride, enter a glowing start circle to begin the corresponding loop
+at your current speed. The direction follows your approach. Click a start
+on the map and choose **Ехать к старту** (F or R3) to mark it on the minimap.
+While a destination is marked, other circles are inactive. Select the same
+point again and choose **Убрать метку** to restore all starts.
 
 The island measures 4 km through the start, about ten minutes at a steady
 24 km/h on a straight crossing. A gravel trail circles the island just inland

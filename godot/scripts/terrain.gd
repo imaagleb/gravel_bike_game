@@ -36,6 +36,7 @@ const LAKES := [
 var rivers := preload("res://scripts/rivers.gd").new()
 const DECK := 1.2
 const FARM := Vector2(45,465)
+const TOWN := Vector2(0, 38)
 const VILLAGE := Vector2(0, 98)
 const WEST := -600.
 const LANE_EDGE := 3.5
@@ -454,6 +455,17 @@ func _height_sample(x: float, z: float) -> float:
 	if x == MOUNTAIN_START and fmod(z,2.) != 0.:
 		var z0 := floorf(z*.5)*2.
 		return lerpf(_height_sample(x,z0),_height_sample(x,z0+2.),(z-z0)*.5)
+	var road_sample := coast.road_sample(Vector2(x,z))
+	if road_sample.x <= 6.:
+		return road_sample.y
+	var natural := _natural_height(x, z)
+	if road_sample.x >= CoastRoute.TrainingLoop.SHOULDER:
+		return natural
+	var blend := smoothstep(6., CoastRoute.TrainingLoop.SHOULDER, road_sample.x)
+	return lerpf(road_sample.y, natural, blend)
+
+
+func _natural_height(x: float, z: float) -> float:
 	var d := inland(Vector2(x, z))
 	if d < 180.:
 		var beach := SEA_LEVEL + clampf(d, -20., 45.) * .105
@@ -475,6 +487,9 @@ func _height_sample(x: float, z: float) -> float:
 	var p := Vector2(x,z)
 	var bank := water_distance(p)
 	var land := lerpf(DECK, _base_sample(x,z), smoothstep(9., 53., bank))
+	if absf(x) < 52. and z > -12. and z < 86.:
+		var edge := maxf(absf(x - 5.) - 30., absf(z - TOWN.y) - 30.)
+		land = lerpf(DECK, land, smoothstep(0., 16., edge))
 	land = lerpf(DECK, land, smoothstep(23., 49., village_distance(p)))
 	# Keep takeoffs and landings on the same gentle grade. Blend into the
 	# surrounding hills before applying the existing highway crossings.
@@ -567,7 +582,8 @@ func highway_axes(p: Vector2) -> Vector2:
 
 
 func highway_distance(p: Vector2) -> float:
-	if absf(p.x) > 700. or p.y < -510. or p.y > 570.:
+	# Include the full highway bends and their 32 m grading shoulders.
+	if absf(p.x) > 770. or p.y < -590. or p.y > 650.:
 		return 100.
 	var axes := highway_axes(p).abs()
 	var vertical := maxf(axes.x,maxf(-470.-p.y,p.y-530.))
@@ -591,6 +607,10 @@ func on_bridge(p: Vector2) -> bool:
 
 func _reserved(x: float, z: float, margin := 0.) -> bool:
 	var p := Vector2(x,z)
+	if absf(x - 5.) < 30. + margin and absf(z - TOWN.y) < 30. + margin:
+		return true
+	if coast.road_sample(p).x < 5. + margin:
+		return true
 	return highway_distance(p) < 5.+margin or water_distance(p) < margin + 2. or village_distance(p) < 21.+margin or (bridge_offset(p).x < 5.+margin and bridge_offset(p).y < 27.+margin)
 
 
@@ -617,6 +637,16 @@ func _road_distance(p: Vector2) -> float:
 
 
 func _gravel(p: Vector2, bank: float, coast_d: float) -> float:
+	if absf(p.x - 5.) < 30. and p.y > 0. and p.y < 70.:
+		var lane := minf(absf(p.x), absf(p.y - TOWN.y))
+		var edge_blend := maxf(absf(p.x - 5.) - 23., absf(p.y - 35.) - 28.)
+		if edge_blend <= 0.:
+			return lane * .034
+		return lerpf(lane * .034, _natural_gravel(p, bank, coast_d), smoothstep(0., 7., edge_blend))
+	return _natural_gravel(p, bank, coast_d)
+
+
+func _natural_gravel(p: Vector2, bank: float, coast_d: float) -> float:
 	# Every clipped line terminates on a continuous perimeter trail.
 	var rim := minf(bank-12.,village_distance(p)-21.)
 	var edge := minf(rim,coast_d-34.)
@@ -627,7 +657,7 @@ func _gravel(p: Vector2, bank: float, coast_d: float) -> float:
 	path = minf(path,maxf(bridge.x,bridge.y-25.)*.042)
 	if p.y > 60. and p.y < 150.:
 		path = minf(path,minf(absf(p.x),absf(p.x-WEST))*.042)
-	return minf(path, park_distance(p) * .032)
+	return minf(path, minf(park_distance(p), coast.road_sample(p).x) * .032)
 
 
 func _trail_distance(x: float, z: float) -> float:
@@ -1065,6 +1095,9 @@ func _block(parent: Node3D, pos: Vector3, size: Vector3, tint: String, solid := 
 
 
 func _build_landmarks() -> void:
+	var town := preload("res://scripts/hanasato.gd").new()
+	town.position = Vector3(TOWN.x, DECK, TOWN.y)
+	add_child(town)
 	_build_farm()
 	for point in rivers.bridges:
 		var bridge := Node3D.new()

@@ -174,7 +174,7 @@ func _physics_process(delta: float) -> void:
 	_animate_drive(Vector2(global_position.x - previous.x, global_position.z - previous.z).length(), delta)
 
 
-func follow_route(delta: float) -> void:
+func follow_route(delta: float, rolling := false) -> void:
 	var d: float = route.distance
 	var point: Vector2 = route.at(d)
 	var tangent: Vector2 = (route.at(d + 2.) - route.at(d - 2.)).normalized()
@@ -182,6 +182,9 @@ func follow_route(delta: float) -> void:
 	# Follow the coastline while allowing the rider to steer across the road.
 	if d == 0.:
 		_lane_offset = 0.
+		if rolling:
+			var offset := Vector2(global_position.x, global_position.z) - point
+			_lane_offset = clampf(offset.dot(Vector2(-tangent.y, tangent.x)), -2., 2.)
 	var previous := _lane_offset
 	steer = RideControls.steering()
 	var travel := speed * delta
