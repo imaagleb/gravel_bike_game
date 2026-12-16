@@ -5,3 +5,17 @@ html{scroll-behavior:smooth}body{font-family:var(--display);background:var(--bg)
 @media(max-width:1100px){.nav-toggle{display:block;font-family:var(--mono)}.nav-links{display:none;position:absolute;top:92px;left:0;right:0;background:#101319;color:white;padding:24px;flex-direction:column;align-items:stretch;gap:20px}.nav-links.open{display:flex}.nav-num{color:#b7caff}.nav-links .nav-item[aria-current=page]{color:#b7caff}}
 @media(max-width:600px){.nav{height:76px}.nav-links{top:76px}.home-hero{padding:100px 5vw 95px}.home-hero h1{font-size:clamp(36px,9vw,54px);overflow-wrap:normal}.home-hero .shot-label{display:none}.discover{padding:40px 5vw}.discover-head,.discover-grid{grid-template-columns:1fr}.discover-grid strong{font-size:17px}.discover-grid img{aspect-ratio:16/9}.home-hero .actions .btn{width:auto}.brand{font-size:22px}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+
+/* Smooth full-width navigation reveal */
+.home .nav{transition:background-color 350ms ease,color 350ms ease,box-shadow 350ms ease}
+.home .nav .nav-num,.home .nav .nav-item,.home .nav .language{transition:color 350ms ease}
+@media(hover:hover){
+.home .nav:hover{background-color:#fff;color:#101319;box-shadow:0 1px 0 #10131912}
+.home .nav:hover .nav-num{color:#315fc9}
+.home .nav:hover .nav-item:hover,.home .nav:hover .language:hover{color:#315fc9}
+}
+.home .nav:focus-within{background-color:#fff;color:#101319}
+.home .nav:focus-within .nav-num{color:#315fc9}
+.home .nav:focus-within a:focus-visible,.home .nav:focus-within button:focus-visible{outline-color:#315fc9}
+@media(max-width:1100px){.home .nav .nav-links{color:white}.home .nav .nav-links .nav-num{color:#b7caff}}
+@media(prefers-reduced-motion:reduce){.home .nav,.home .nav .nav-num,.home .nav .nav-item,.home .nav .language{transition:none}}
