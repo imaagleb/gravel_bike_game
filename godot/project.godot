@@ -13,21 +13,20 @@ config_version=5
 compatibility/default_parent_skeleton_in_mesh_instance_3d=true
 
 [application]
-boot_splash/show_image=false
-boot_splash/bg_color=Color(0.063, 0.075, 0.098, 1)
-config/icon="res://graveloop.svg"
 
 config/name="graveloop"
 config/description="Indoor cycling trainer game (ESP32 handlebar controller + Magene T110)."
 run/main_scene="res://scenes/splash.tscn"
 config/features=PackedStringArray("4.7", "Forward Plus")
+boot_splash/bg_color=Color(0.063, 0.075, 0.098, 1)
+boot_splash/show_image=false
+config/icon="res://graveloop.svg"
 
 [autoload]
 
 Trainer="*res://scripts/trainer.gd"
 Handlebar="*res://scripts/handlebar.gd"
 RideControls="*res://scripts/ride_controls.gd"
-
 _mcp_game_helper="*res://addons/godot_ai/runtime/game_helper.gd"
 
 [display]
