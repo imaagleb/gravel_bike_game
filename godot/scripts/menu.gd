@@ -44,6 +44,8 @@ var hardware_title: Label
 var view_title: Label
 var _hardware_toggle: Button
 var _hardware_open := false
+var _graphics_panel := Panel.new()
+var _graphics_controls: Array[OptionButton] = []
 
 
 func _ready() -> void:
@@ -70,7 +72,7 @@ func _ready() -> void:
 	logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	header.add_child(logo)
 	_text(header, "graveloop.", 102, 24, 28, TEXT, true)
-	_technical(header, "01 / RIDE", 330, 34, 15, LIME)
+	_button(header, "GRAPHICS", Rect2(315, 20, 145, 48), _toggle_graphics)
 	_hardware_toggle = _button(header, "02 / HARDWARE", Rect2(475, 20, 180, 48), _toggle_hardware)
 	_hardware_toggle.add_theme_font_override("font", mono)
 	hardware_title = _technical(ui, "02 / ПОДКЛЮЧЕНИЕ УСТРОЙСТВ", 0, 0, 13, TEXT)
@@ -140,6 +142,7 @@ func _ready() -> void:
 	_views.hide()
 	view_title.hide()
 	_set_hardware_visibility()
+	_build_graphics()
 	_layout()
 	resized.connect(_layout)
 	_sync_status()
@@ -180,6 +183,7 @@ func _layout() -> void:
 	ui.scale = Vector2.ONE * factor
 	ui.size = size / factor
 	header.size = Vector2(ui.size.x, 88)
+	_graphics_panel.position = (ui.size - _graphics_panel.size) * .5
 	_device.position = Vector2(ui.size.x - 463, 140)
 	hardware_title.position = _device.position - Vector2(0, 28)
 	_cadence_panel.position = _device.position + Vector2(0, 90)
@@ -401,6 +405,7 @@ func _technical(parent: Control, value: String, x: int, y: int, pixels: int, col
 	return n
 
 func _toggle_hardware() -> void:
+	_graphics_panel.hide()
 	_hardware_open = not _hardware_open
 	_set_hardware_visibility()
 
@@ -421,3 +426,58 @@ func _open_map(path: String) -> void:
 	if error != OK:
 		_lbl_hint.show()
 		_lbl_hint.text = "Ошибка загрузки карты: " + error_string(error)
+
+func _toggle_graphics() -> void:
+	_hardware_open = false
+	_set_hardware_visibility()
+	_graphics_panel.visible = not _graphics_panel.visible
+	if _graphics_panel.visible:
+		ui.move_child(_graphics_panel, -1)
+
+func _graphics_option(title: String, labels: Array, selected: int, y: int, action: Callable) -> void:
+	_text(_graphics_panel,title,24,y+8,17,TEXT)
+	var option := OptionButton.new()
+	option.position = Vector2(310,y)
+	option.size = Vector2(245,40)
+	option.add_theme_font_size_override("font_size",17)
+	for label in labels:
+		option.add_item(label)
+	option.select(selected)
+	option.item_selected.connect(action)
+	_graphics_panel.add_child(option)
+	_graphics_controls.append(option)
+
+func _build_graphics() -> void:
+	_panel(_graphics_panel,Vector2(580,540))
+	_graphics_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	_text(_graphics_panel,"04 / GRAPHICS",24,18,15,LIME)
+	_text(_graphics_panel,"Настройки графики",24,42,30,TEXT,true)
+	var scales := [.5,.67,.75,.85,1.]
+	var nearest := 0
+	for i in scales.size():
+		if absf(scales[i]-Graphics.scale_3d)<absf(scales[nearest]-Graphics.scale_3d):
+			nearest = i
+	_graphics_option("Масштаб 3D",["50%","67%","75%","85%","100%"],nearest,96,func(i):
+		Graphics.scale_3d=scales[i]
+		Graphics.save())
+	_graphics_option("Апскейлинг",["Билинейный","FSR 1.0"],Graphics.upscale,146,func(i):
+		Graphics.upscale=i
+		Graphics.save())
+	_graphics_option("Тени",["Выкл.","Средние","Высокие"],Graphics.shadows,196,func(i):
+		Graphics.shadows=i
+		Graphics.save())
+	_graphics_option("Растительность (новый заезд)",["Низкая","Средняя","Высокая"],Graphics.foliage,246,func(i):
+		Graphics.foliage=i
+		Graphics.save())
+	_graphics_option("VSync",["Выкл.","Вкл."],int(Graphics.vsync),296,func(i):
+		Graphics.vsync=bool(i)
+		Graphics.save())
+	var limits := [30,60,90,120,0]
+	_graphics_option("Лимит FPS",["30","60","90","120","Без лимита"],maxi(0,limits.find(Graphics.fps_limit)),346,func(i):
+		Graphics.fps_limit=limits[i]
+		Graphics.save())
+	_graphics_option("Счётчик FPS",["Выкл.","Вкл."],int(Graphics.show_fps),396,func(i):
+		Graphics.show_fps=bool(i)
+		Graphics.save())
+	_button(_graphics_panel,"Готово",Rect2(24,466,532,48),_toggle_graphics,true)
+	_graphics_panel.hide()

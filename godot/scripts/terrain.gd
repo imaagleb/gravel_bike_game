@@ -1020,7 +1020,7 @@ func _scatter(chunk: Node3D, origin: Vector2, coord: Vector2i, ramp: Ramp) -> vo
 		# Separate visual RNG: never change existing obstacle or tree placement.
 		var detail_rng := RandomNumberGenerator.new()
 		detail_rng.seed = hash(coord) + 17421
-		for i in range(4200 if not _pilot_assets.meshes.get("grass", []).is_empty() else 2600):
+		for i in range([1800,4200,7000][Graphics.foliage] if not _pilot_assets.meshes.get("grass", []).is_empty() else 2600):
 			if i % 64 == 0 and _budget_used():
 				await _resume_build
 			var local := Vector2(detail_rng.randf_range(0.,63.),detail_rng.randf_range(0.,63.))
@@ -1382,7 +1382,7 @@ func _add_pilot_plants(chunk: Node3D, species: String, poses: Array, pilot: bool
 			pose.basis = pose.basis * Basis.from_scale(Vector3(width,height,width))
 		groups[variant].append(pose)
 	for i in variants.size():
-		_add_instances(chunk,variants[i],groups[i],cast_shadow, 85. if species in ["grass","flowers"] else 0.)
+		_add_instances(chunk,variants[i],groups[i],cast_shadow, float([55,85,115][Graphics.foliage]) if species in ["grass","flowers"] else 0.)
 
 func _build_pilot_rock() -> ArrayMesh:
 	var source := SphereMesh.new()

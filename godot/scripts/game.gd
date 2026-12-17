@@ -342,7 +342,8 @@ func _setup_world() -> void:
 
 	var sun := DirectionalLight3D.new()
 	sun.rotation = Vector3(deg_to_rad(-45), deg_to_rad(-40), 0)
-	sun.shadow_enabled = true
+	sun.add_to_group("graphics_sun")
+	Graphics.configure_sun(sun)
 	sun.light_angular_distance = 1.0
 	sun.light_energy = .72
 	sun.light_color = Color(1.0, 0.97, 0.90)

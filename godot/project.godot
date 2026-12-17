@@ -24,6 +24,8 @@ config/icon="res://graveloop.svg"
 
 [autoload]
 
+Graphics="*res://scripts/graphics.gd"
+
 Account="*res://scripts/account.gd"
 
 Trainer="*res://scripts/trainer.gd"
