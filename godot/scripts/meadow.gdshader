@@ -4,7 +4,7 @@ global uniform float weather_wet;
 
 uniform vec3 meadow : source_color = vec3(.32, .63, .34);
 uniform vec3 lime : source_color = vec3(.73, .81, .34);
-uniform vec3 gravel : source_color = vec3(.86, .65, .43);
+uniform vec3 gravel : source_color = vec3(.58, .54, .47);
 uniform vec3 shore : source_color = vec3(.93, .79, .56);
 uniform float road_edge;
 varying vec3 world;
@@ -78,10 +78,18 @@ void fragment() {
 		float snow = smoothstep(75.,94.,altitude-27.*steepness);
 		field = mix(field,mix(slope,vec3(.94,.97,1.),snow),alpine*smoothstep(36.,94.,UV2.x)*smoothstep(1.,6.,UV2.y));
 	}
-	float tracks = smoothstep(.019,.046,path) * (1.-smoothstep(.068,.095,path));
-	vec3 trail = mix(gravel,vec3(.62,.38,.22),sand) * (.88 + .19 * tracks + .14 * UV.y);
-	trail = mix(trail, vec3(.56,.245,.095) * (.84 + .18 * tracks + .16 * UV.y), dirt);
-	trail *= 1. + stone * fade * (seed - .54) * .62;
+	// Path-relative worn tracks follow the existing curved road network.
+	float wear = noise2(world.xz*.19);
+	float car_presence = smoothstep(.64,.79,noise2(world.xz*.025));
+	float car = (1.-smoothstep(.006,.013,abs(path-.042))) * car_presence;
+	float bike_center = .014 + .009*noise2(world.xz*.12);
+	float bike = (1.-smoothstep(.0018,.0055,abs(path-bike_center))) * smoothstep(.22,.58,wear);
+	float bike_outer = (1.-smoothstep(.0015,.0045,abs(path-.085-.008*noise2(world.xz*.08)))) * smoothstep(.48,.75,wear);
+	float tread = .65+.35*noise2(world.xz*13.);
+	float tracks = car*.16*tread + (bike+bike_outer)*.095;
+	vec3 trail = mix(gravel,vec3(.87,.64,.34),sand) * (.93 + .14 * UV.y - tracks);
+	trail = mix(trail, vec3(.56,.245,.095) * (.90 - tracks + .16 * UV.y), dirt);
+	trail *= 1. + stone * fade * (seed - .54) * .62 * (1.-sand*.85);
 	// Staggered sandstone paving in Hanasato's two streets.
 	vec2 town = world.xz - vec2(0.,38.);
 	float street = min(max(abs(town.x)-3.4, abs(town.y)-25.), max(abs(town.y)-3.4, abs(town.x-5.)-16.));

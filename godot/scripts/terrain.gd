@@ -634,6 +634,10 @@ func _road_distance(p: Vector2) -> float:
 
 
 func _gravel(p: Vector2, bank: float, coast_d: float) -> float:
+	# Shared width normalization for terrain, vegetation and surface physics.
+	return _raw_gravel(p,bank,coast_d) / lerpf(1.,.65,sand_weight(p))
+
+func _raw_gravel(p: Vector2, bank: float, coast_d: float) -> float:
 	if absf(p.x - 5.) < 30. and p.y > 0. and p.y < 70.:
 		var lane := minf(absf(p.x), absf(p.y - TOWN.y))
 		var edge_blend := maxf(absf(p.x - 5.) - 23., absf(p.y - 35.) - 28.)
@@ -665,7 +669,7 @@ func surface_at(x: float, z: float) -> int:
 	if highway_distance(Vector2(x,z)) <= LANE_EDGE:
 		return SURFACE_ASPHALT
 	if _trail_distance(x,z) < .13:
-		return SURFACE_GRAVEL
+		return SURFACE_SAND if sand_weight(Vector2(x,z)) >= .5 else SURFACE_GRAVEL
 	return SURFACE_SAND if sand_weight(Vector2(x,z)) >= .5 else SURFACE_GRASS
 
 
