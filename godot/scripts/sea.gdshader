@@ -81,11 +81,17 @@ void fragment(){
  water = mix(water,reflection_color,clamp(.12+fresnel*.88,0.,1.));
  water *= mix(.88,1.10,gust);
  water = mix(water,vec3(.16,.27,.32),fresnel*.12);
- float foam = (1.-smoothstep(.05,.42,abs(bank-.4-.18*sin(a))))*smoothstep(.1,.85,sin(b)*.5+.5)*.48;
+ float shore_phase = bank*5.5+TIME*(.85+wind*.65)+noise2(world*.65)*2.;
+ float crest = pow(max(0.,cos(shore_phase)),12.);
+ float shore_mask = (1.-smoothstep(.15,3.5,bank))*smoothstep(.015,.09,bank);
+ float broken = smoothstep(.28,.65,noise2(world*2.1+vec2(TIME*.09)));
+ float foam = crest*shore_mask*broken*.65;
+ water *= 1.-.12*shore_mask*sin(shore_phase);
+ water = mix(water,vec3(.69,.80,.77),foam);
  ALBEDO = mix(water,vec3(.76,.83,.77),foam);
  ROUGHNESS = mix(.045,.18,clamp(wind*.28+weather_wet*.35+gust*.25,0.,1.));
  SPECULAR = .85;
  METALLIC = 0.;
  ALBEDO *= .65;
- EMISSION = water*.35;
+ EMISSION = water*.35 + vec3(.12)*foam;
 }

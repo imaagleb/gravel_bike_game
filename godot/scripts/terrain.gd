@@ -99,6 +99,7 @@ func _ready() -> void:
 	_terrain_material.shader = preload("res://scripts/meadow.gdshader")
 	_terrain_material.set_shader_parameter("road_edge",LANE_EDGE)
 	var woodland := Woodland.new()
+	_load_bank_rocks()
 	for kind in BIG_TREES + BUSHES + ["flowers","wheat","crop","cactus","reeds","sedge","rushes","lily","aquatic","bankstone"]:
 		if not _plants.has(kind):
 			_plants[kind] = woodland.build(kind)
@@ -1088,7 +1089,14 @@ func _scatter(chunk: Node3D, origin: Vector2, coord: Vector2i, ramp: Ramp) -> vo
 				reeds.append(pose)
 	_add_instances(chunk,_plants["lily"],lilies,false,90.)
 	_add_instances(chunk,_plants["aquatic"],aquatic,false,65.)
-	_add_instances(chunk,_plants["bankstone"],bankstones,true,120.)
+	if not _bank_rocks.is_empty():
+		for k in _bank_rocks.size():
+			var group: Array[Transform3D] = []
+			for j in range(k,bankstones.size(),_bank_rocks.size()):
+				group.append(bankstones[j])
+			_add_instances(chunk,_bank_rocks[k],group,true,120.)
+	else:
+		_add_instances(chunk,_plants["bankstone"],bankstones,true,120.)
 	_add_instances(chunk, _pilot_rock, rocks)
 	_add_instances(chunk, _sandstone, sandstone)
 	_add_instances(chunk, _plants["cactus"], cacti)
@@ -1577,3 +1585,20 @@ func _add_meadow_carpet(chunk: Node3D, poses: Array) -> void:
 		cells[cell].append(pose)
 	for cell in cells:
 		_add_instances(chunk,_meadow_carpet,cells[cell],false,float([32,48,64][Graphics.foliage]))
+
+var _bank_rocks: Array[Mesh] = []
+
+func _load_bank_rocks() -> void:
+	for i in range(1,13):
+		var path := "res://models/shore_rocks/rock_%02d.glb" % i
+		if not ResourceLoader.exists(path):
+			continue
+		var scene := load(path) as PackedScene
+		if scene == null:
+			continue
+		var root := scene.instantiate()
+		for node in root.find_children("*","MeshInstance3D",true,false):
+			var instance := node as MeshInstance3D
+			if instance.mesh != null:
+				_bank_rocks.append(instance.mesh)
+		root.free()
