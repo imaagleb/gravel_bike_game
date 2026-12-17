@@ -1052,7 +1052,7 @@ func _scatter(chunk: Node3D, origin: Vector2, coord: Vector2i, ramp: Ramp) -> vo
 	_add_instances(chunk, _plants["reeds"], reeds, false)
 
 
-func _add_instances(chunk: Node3D, mesh: Mesh, transforms: Array, cast_shadow: bool = true, detail_range: float = 0.) -> void:
+func _add_instances(chunk: Node3D, mesh: Mesh, transforms: Array, cast_shadow: bool = true, detail_range: float = 0., near_range: float = 0.) -> void:
 	if transforms.is_empty():
 		return
 	var instances := MultiMesh.new()
@@ -1063,10 +1063,14 @@ func _add_instances(chunk: Node3D, mesh: Mesh, transforms: Array, cast_shadow: b
 		instances.set_instance_transform(i, transforms[i])
 	var visual := MultiMeshInstance3D.new()
 	visual.multimesh = instances
+	visual.extra_cull_margin = .5
+	if near_range > 0.:
+		visual.visibility_range_begin = near_range
+		visual.visibility_range_begin_margin = 8.
 	if detail_range > 0.:
 		visual.visibility_range_end = detail_range
 		visual.visibility_range_end_margin = 12.
-		visual.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+		visual.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
 	if not cast_shadow:
 		visual.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	chunk.add_child(visual)
@@ -1381,8 +1385,27 @@ func _add_pilot_plants(chunk: Node3D, species: String, poses: Array, pilot: bool
 			var height := lerpf(.85,1.18,float(posmod(int(seed_value / 103),101))/100.)
 			pose.basis = pose.basis * Basis.from_scale(Vector3(width,height,width))
 		groups[variant].append(pose)
-	for i in variants.size():
-		_add_instances(chunk,variants[i],groups[i],cast_shadow, float([55,85,115][Graphics.foliage]) if species in ["grass","flowers"] else 0.)
+	var small := species in ["grass","flowers"]
+	if small:
+		# Spatial batches avoid drawing an entire 64m chunk for a few nearby plants.
+		var distance := float([40,65,90][Graphics.foliage])
+		for i in variants.size():
+			var cells: Dictionary = {}
+			for pose in groups[i]:
+				var cell := Vector2i(floori(pose.origin.x/16.),floori(pose.origin.z/16.))
+				if not cells.has(cell):
+					cells[cell] = []
+				cells[cell].append(pose)
+			for cell in cells:
+				_add_instances(chunk,variants[i],cells[cell],false,distance)
+	else:
+		# Use existing inexpensive procedural meshes beyond the detailed tree range.
+		var distance := float([55,85,120][Graphics.foliage])
+		var far_poses: Array = []
+		for i in variants.size():
+			_add_instances(chunk,variants[i],groups[i],cast_shadow,distance)
+			far_poses.append_array(groups[i])
+		_add_instances(chunk,_plants[species],far_poses,false,0.,distance)
 
 func _build_pilot_rock() -> ArrayMesh:
 	var source := SphereMesh.new()

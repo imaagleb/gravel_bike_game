@@ -3,6 +3,7 @@ extends RefCounted
 const PACK := "res://models/trees/gravel_rally_forest/scene.gltf"
 const VARIANTS := {"fir":["Tall black pine","Black pine","Cypress"],"spruce":["Pine","Plantation pine"],"oak":["Oak","Beech","Plane"],"birch":["Birch","Poplar"],"maple":["Hornbeam","Walnut"],"bush":["Bush","Thicket"],"heather":["Juniper","Scrub"]}
 var meshes: Dictionary = {}
+const WIND := preload("res://scripts/vegetation_wind.gdshader")
 
 const NATURE := "res://models/nature_megakit/"
 func prepare() -> void:
@@ -88,7 +89,34 @@ func _normalize(parts: Array, height: float) -> ArrayMesh:
 				if mat == null:
 					mat = source.surface_get_material(i)
 				if mat != null:
-					result.surface_set_material(surface_index,mat)
+					result.surface_set_material(surface_index,_wind_material(mat,height))
 				else:
 					push_warning("Visual pilot: missing imported tree material")
 	return result if result.get_surface_count() > 0 else null
+
+func _wind_material(source: Material, height: float) -> Material:
+	if not source is StandardMaterial3D:
+		return source
+	var original := source as StandardMaterial3D
+	# Preserve unsupported blended materials rather than changing their appearance.
+	if original.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED and original.transparency != BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR:
+		return source
+	var material := ShaderMaterial.new()
+	material.shader = WIND
+	var texture := original.albedo_texture
+	if texture == null:
+		var image := Image.create(1,1,false,Image.FORMAT_RGBA8)
+		image.fill(Color.WHITE)
+		texture = ImageTexture.create_from_image(image)
+	material.set_shader_parameter("albedo_tex",texture)
+	material.set_shader_parameter("tint",original.albedo_color)
+	material.set_shader_parameter("vertex_color",original.vertex_color_use_as_albedo)
+	material.set_shader_parameter("plant_height",height)
+	material.set_shader_parameter("bend",.12 if height > 3. else height*.23)
+	material.set_shader_parameter("cutout",original.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR)
+	material.set_shader_parameter("cutoff",original.alpha_scissor_threshold)
+	material.set_shader_parameter("roughness_value",original.roughness)
+	if original.normal_enabled and original.normal_texture != null:
+		material.set_shader_parameter("has_normal",true)
+		material.set_shader_parameter("normal_tex",original.normal_texture)
+	return material
