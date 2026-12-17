@@ -62,6 +62,9 @@ var _center := Vector2i(2147483647, 2147483647)
 var _terrain_material := ShaderMaterial.new()
 var _plants: Dictionary[String, Mesh] = {}
 var _grass_mesh: ArrayMesh
+var _pilot_grass: ArrayMesh
+var _pilot_rock: ArrayMesh
+var _pilot_assets := preload("res://scripts/visual_pilot_assets.gd").new()
 var _grass_material := StandardMaterial3D.new()
 var _rock := SphereMesh.new()
 var _sandstone: SphereMesh
@@ -128,6 +131,9 @@ func _ready() -> void:
 	_grass_material.roughness = 1.0
 	_grass_material.cull_mode = BaseMaterial3D.CULL_DISABLED
 	_grass_mesh = _build_grass_mesh()
+	_pilot_assets.prepare()
+	_pilot_grass = _build_grass_mesh(true)
+	_pilot_rock = _build_pilot_rock()
 	_build_landmarks()
 	_setup_sea()
 
@@ -834,14 +840,14 @@ func _triangle(surface: SurfaceTool, origin: Vector2, a: Vector3, b: Vector3, c:
 
 # A small tuft of thin tapered blades, colour-graded from a dark base to a
 # lighter tip. One mesh is shared by every grass instance in the world.
-func _build_grass_mesh() -> ArrayMesh:
+func _build_grass_mesh(pilot := false) -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 90210
-	var blades := 7
-	var base_color := Color("438447")
-	var tip_color := Color("bfdb54")
+	var blades := 13 if pilot else 7
+	var base_color := Color("315d38") if pilot else Color("438447")
+	var tip_color := Color("83a94d") if pilot else Color("bfdb54")
 	for b in range(blades):
 		var ang := TAU * float(b) / float(blades) + rng.randf_range(-0.4, 0.4)
 		var dir := Vector2(cos(ang), sin(ang))
@@ -997,19 +1003,22 @@ func _scatter(chunk: Node3D, origin: Vector2, coord: Vector2i, ramp: Ramp) -> vo
 			flowers.append(Transform3D(yaw, pos))
 		grass.append(Transform3D(yaw.scaled(Vector3.ONE * rng.randf_range(0.8, 1.5)), pos))
 
+	var pilot := (origin + Vector2(32,32)).distance_to(VISUAL_PILOT_CENTER) <= 200.
 	for species in trees:
-		_add_instances(chunk, _plants[species], trees[species])
+		_add_pilot_plants(chunk, species, trees[species], pilot)
 	for species in bushes:
-		_add_instances(chunk, _plants[species], bushes[species])
+		_add_pilot_plants(chunk, species, bushes[species], pilot)
+	if pilot:
+		flowers = flowers.filter(func(t: Transform3D): return _color_noise.get_noise_2d(origin.x+t.origin.x,origin.y+t.origin.z) > .05)
 	_add_instances(chunk, _plants["flowers"], flowers, false)
-	_add_instances(chunk, _rock, rocks)
+	_add_instances(chunk, _pilot_rock if pilot else _rock, rocks)
 	_add_instances(chunk, _sandstone, sandstone)
 	_add_instances(chunk, _plants["cactus"], cacti)
 	await _plant_fields(chunk,origin)
 	_add_instances(chunk, _log, logs)
 	_add_instances(chunk, _mushroom_stem, stems)
 	_add_instances(chunk, _mushroom_cap, caps)
-	_add_instances(chunk, _grass_mesh, grass, false)
+	_add_instances(chunk, _pilot_grass if pilot else _grass_mesh, grass, false)
 	_add_instances(chunk, _plants["reeds"], reeds, false)
 
 
@@ -1319,3 +1328,38 @@ func visual_pilot_spawn() -> Vector3:
 				score = d
 				best = p
 	return Vector3(best.x, riding_height(best.x,best.y) + 2.,best.y)
+
+
+func _add_pilot_plants(chunk: Node3D, species: String, poses: Array, pilot: bool) -> void:
+	var variants: Array = _pilot_assets.meshes.get(species, []) if pilot else []
+	if variants.is_empty():
+		_add_instances(chunk,_plants[species],poses)
+		return
+	var groups: Array = []
+	for mesh in variants:
+		groups.append([])
+	for i in poses.size():
+		groups[i % variants.size()].append(poses[i])
+	for i in variants.size():
+		_add_instances(chunk,variants[i],groups[i])
+
+func _build_pilot_rock() -> ArrayMesh:
+	var source := SphereMesh.new()
+	source.radius = 1.
+	source.height = 1.45
+	source.radial_segments = 12
+	source.rings = 5
+	var arrays := source.get_mesh_arrays()
+	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	for i in vertices.size():
+		var v := vertices[i]
+		var factor := 1. + .13*sin(v.x*8.+v.z*5.)*cos(v.y*7.)
+		vertices[i] = v*factor
+	arrays[Mesh.ARRAY_VERTEX] = vertices
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+	var st := SurfaceTool.new()
+	st.create_from(mesh,0)
+	st.generate_normals()
+	st.set_material(_prop_material(Color("#929da7")))
+	return st.commit()
