@@ -138,6 +138,14 @@ var _deadline := 0
 var _building := false
 var _unfinished: Node3D
 var _pending_chunks: Array[Vector2i] = []
+var _fallback: Dictionary[Vector2i, Node3D] = {}
+var _slice_start := 0
+var _build_us := 0
+var last_chunk_us := 0
+var last_horizon_us := 0
+var last_update_us := 0
+var _shadow_reference := Vector3.INF
+var _view_priority := Vector2.ZERO
 
 
 func _exit_tree() -> void:
@@ -146,18 +154,29 @@ func _exit_tree() -> void:
 
 
 func update_chunks(position_in_world: Vector3) -> void:
+	var started := Time.get_ticks_usec()
+	_update_stream(position_in_world)
+	if _building:
+		_build_us += Time.get_ticks_usec() - _slice_start
+	last_update_us = Time.get_ticks_usec() - started
+
+
+func _update_stream(position_in_world: Vector3) -> void:
 	var center := Vector2i(floori(position_in_world.x / CHUNK_SIZE), floori(position_in_world.z / CHUNK_SIZE))
 	if center != _center:
 		# Spawn and teleports need the ground and collisions immediately.
 		var immediate := _chunks.is_empty() or not _chunks.has(center)
 		if immediate and _building:
 			_deadline = 0
+			_slice_start = Time.get_ticks_usec()
 			_resume_build.emit()
 		_center = center
 		_update_horizon(center)
 		_pending_chunks.clear()
 		for coord in _chunks.keys():
 			if not _nearby(coord):
+				if not immediate:
+					_retire_chunk(coord)
 				_chunks[coord].queue_free()
 				_chunks.erase(coord)
 				_ramps.erase(coord)
@@ -168,14 +187,23 @@ func update_chunks(position_in_world: Vector3) -> void:
 					_pending_chunks.append(coord)
 		if immediate:
 			_deadline = 0
+			_shadow_reference = position_in_world
 			while not _pending_chunks.is_empty():
 				_stream_tile(_pending_chunks.pop_back(), false)
+			for chunk in _chunks.values():
+				_update_tree_shadows(chunk)
 			return
 		var rider := Vector2(position_in_world.x, position_in_world.z) / CHUNK_SIZE - Vector2(.5,.5)
 		_pending_chunks.sort_custom(func(a: Vector2i, b: Vector2i):
 			return Vector2(a).distance_squared_to(rider) > Vector2(b).distance_squared_to(rider))
 
-	_deadline = Time.get_ticks_usec() + BUILD_BUDGET_US
+	if position_in_world.distance_squared_to(_shadow_reference) >= 16.:
+		_shadow_reference = position_in_world
+		for chunk in _chunks.values():
+			_update_tree_shadows(chunk)
+	_prioritize_horizon()
+	_slice_start = Time.get_ticks_usec()
+	_deadline = _slice_start + BUILD_BUDGET_US
 	if _building:
 		_resume_build.emit()
 	elif not _pending_chunks.is_empty():
@@ -194,36 +222,123 @@ func _budget_used() -> bool:
 
 
 func _stream_tile(coord: Vector2i, distant: bool) -> void:
+	_slice_start = Time.get_ticks_usec()
+	_build_us = 0
 	_building = true
 	if distant:
 		var tile := await _build_horizon(coord)
 		_pending_horizon.erase(coord)
 		var offset := (coord - _center).abs()
-		if maxi(offset.x, offset.y) <= HORIZON_RADIUS and not _nearby(coord):
+		if maxi(offset.x, offset.y) <= HORIZON_RADIUS and not _chunks.has(coord):
+			_clear_fallback(coord)
 			_horizon[coord] = tile
 			add_child(tile)
 		else:
 			tile.free()
+		last_horizon_us = _build_us + Time.get_ticks_usec() - _slice_start
 	else:
 		var ramp := _pick_ramp(coord)
 		var chunk := await _build_chunk(coord, ramp)
 		_pending_chunks.erase(coord)
 		if _nearby(coord):
+			if _horizon.has(coord):
+				_horizon[coord].hide()
+			_clear_fallback(coord)
 			_chunks[coord] = chunk
 			if ramp != null:
 				_ramps[coord] = ramp
 			add_child(chunk)
+			_update_tree_shadows(chunk)
+			if _deadline != 0:
+				_fade_trees(chunk, false)
 		else:
 			chunk.free()
+		last_chunk_us = _build_us + Time.get_ticks_usec() - _slice_start
 	_unfinished = null
 	_building = false
+
+
+func _clear_fallback(coord: Vector2i) -> void:
+	if _fallback.has(coord):
+		_fallback[coord].hide()
+		_fallback[coord].queue_free()
+		_fallback.erase(coord)
+
+
+func _retire_chunk(coord: Vector2i) -> void:
+	var chunk := _chunks[coord]
+	# Keep only the rendered surface until a coarse replacement exists. Collision
+	# bodies and ramps are still removed at the original streaming boundary.
+	if not _horizon.has(coord):
+		var shell := Node3D.new()
+		shell.position = chunk.position
+		add_child(shell)
+		_fallback[coord] = shell
+		for child in chunk.get_children():
+			if child is MeshInstance3D and child.material_override in [_terrain_material, _water_material]:
+				child.reparent(shell, false)
+	_fade_trees(chunk, true)
+
+
+func _update_tree_shadows(chunk: Node3D) -> void:
+	var distance := float([55,85,120][Graphics.foliage])
+	var center := chunk.position + Vector3(32.,0.,32.)
+	var offset := Vector2(center.x - _shadow_reference.x, center.z - _shadow_reference.z)
+	var cast := offset.length_squared() <= (distance + 16.) * (distance + 16.)
+	for tree: MultiMeshInstance3D in chunk.get_meta(&"tree_batches", []):
+		tree.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if cast else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+
+func _fade_trees(chunk: Node3D, outgoing: bool) -> void:
+	var trees: Array = chunk.get_meta(&"tree_batches", [])
+	if trees.is_empty():
+		return
+	var parent := chunk
+	if outgoing:
+		parent = Node3D.new()
+		parent.position = chunk.position
+		add_child(parent)
+	var tween := parent.create_tween().set_parallel()
+	for tree: MultiMeshInstance3D in trees:
+		if outgoing:
+			tree.reparent(parent, false)
+			tree.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		else:
+			tree.transparency = 1.
+		tween.tween_property(tree, "transparency", 1. if outgoing else 0., .45)
+	if outgoing:
+		tween.chain().tween_callback(parent.queue_free)
+
+
+func _prioritize_horizon() -> void:
+	if _pending_horizon.is_empty():
+		return
+	var camera := get_viewport().get_camera_3d()
+	if not camera:
+		return
+	var forward := -camera.global_transform.basis.z
+	var direction := Vector2(forward.x, forward.z).normalized()
+	if direction.dot(_view_priority) > .75 or direction.is_zero_approx():
+		return
+	_view_priority = direction
+	# Keep the entire radius queued, but stream visible terrain first.
+	var scores := {}
+	for coord in _pending_horizon:
+		var v := Vector2(coord - _center)
+		scores[coord] = v.length_squared() + (24. if direction.dot(v) < -1. else 0.)
+	_pending_horizon.sort_custom(func(a: Vector2i, b: Vector2i): return scores[a] > scores[b])
 
 
 # Low-detail tiles around the normal riding area. The outer edges retain
 # the 2 m vertex spacing so the two mesh resolutions meet without cracks.
 func _update_horizon(center: Vector2i) -> void:
 	_pending_horizon.clear()
+	_view_priority = Vector2.ZERO
 	var radius := HORIZON_RADIUS
+	for coord in _fallback.keys():
+		var delta: Vector2i = (coord - center).abs()
+		if maxi(delta.x,delta.y) > radius:
+			_clear_fallback(coord)
 	for coord in _horizon.keys():
 		var offset: Vector2i = coord-center
 		if maxi(absi(offset.x),absi(offset.y)) > radius or radius == 0:
@@ -238,7 +353,7 @@ func _update_horizon(center: Vector2i) -> void:
 			if distant and not _horizon.has(coord):
 				_pending_horizon.append(coord)
 			if _horizon.has(coord):
-				_horizon[coord].visible = distant
+				_horizon[coord].visible = distant or not _chunks.has(coord)
 	_pending_horizon.sort_custom(func(a: Vector2i,b: Vector2i):
 		return a.distance_squared_to(center) > b.distance_squared_to(center))
 
@@ -252,37 +367,41 @@ func _build_horizon(coord: Vector2i) -> Node3D:
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	st.set_custom_format(0,SurfaceTool.CUSTOM_RGBA8_UNORM)
 	const STEP := 4
-	var heights := {}
+	var indices: Dictionary[Vector2i, int] = {}
+	var alpine := origin.x >= MOUNTAIN_START
+	st.set_color(Color.WHITE)
+	st.set_normal(Vector3.UP)
 	for z in range(0,CHUNK_SIZE,STEP):
-		if _budget_used():
-			await _resume_build
 		for x in range(0,CHUNK_SIZE,STEP):
-			var mid := _vertex(origin,x+2,z+2)
+			if x % 16 == 0 and _budget_used():
+				await _resume_build
+			var mid := Vector2i(x+2,z+2)
 			var corner := Vector2i(x,z)
 			for axis: Vector2i in [Vector2i.RIGHT,Vector2i.DOWN,Vector2i.LEFT,Vector2i.UP]:
 				var edge := corner.y if axis.x else corner.x
-				var spacing := ALPINE_STEP if origin.x >= MOUNTAIN_START else GRID_STEP
+				var spacing := ALPINE_STEP if alpine else GRID_STEP
 				var stride := spacing if edge == 0 or edge == CHUNK_SIZE else STEP
 				for n in range(0,STEP,stride):
 					var next := corner+axis*stride
-					for v in [corner,next]:
-						if not heights.has(v):
-							heights[v] = _vertex(origin,v.x,v.y)
-					var a: Vector3 = heights[corner]
-					var b: Vector3 = heights[next]
-					var normal := (b-mid).cross(a-mid).normalized()
-					for point: Vector3 in [mid,a,b]:
-						var p := origin+Vector2(point.x,point.z)
-						st.set_normal(normal)
-						st.set_uv(Vector2(_trail_distance(p.x,p.y) if origin.x >= MOUNTAIN_START else .6,.5))
-						st.set_uv2(Vector2(inland(p),water_distance(p)))
-						st.set_color(Color.WHITE)
-						st.set_custom(0,Color(0,mountain_weight(p),0.))
-						st.add_vertex(point)
+					for v: Vector2i in [mid,corner,next]:
+						if not indices.has(v):
+							indices[v] = indices.size()
+							var p := origin + Vector2(v)
+							var bank := water_distance(p)
+							var coast_d := inland(p)
+							st.set_uv(Vector2(_gravel(p,bank,coast_d) if alpine else .6,.5))
+							st.set_uv2(Vector2(coast_d,bank))
+							st.set_custom(0,Color(0,mountain_weight(p),0.))
+							st.add_vertex(_vertex(origin,v.x,v.y))
+						st.add_index(indices[v])
 					corner = next
+	if _budget_used():
+		await _resume_build
 	st.generate_normals()
+	if _budget_used():
+		await _resume_build
 	var arrays := st.commit_to_arrays()
-	_add_water(tile,arrays)
+	await _add_water(tile,arrays)
 	var ground := MeshInstance3D.new()
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
@@ -746,22 +865,32 @@ func _build_chunk(coord: Vector2i, ramp: Ramp) -> Node3D:
 	var surface := SurfaceTool.new()
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
 	surface.set_custom_format(0,SurfaceTool.CUSTOM_RGBA8_UNORM)
+	var grid := GroundGrid.new()
 	if origin.x >= MOUNTAIN_START:
 		await _build_alpine_grid(surface,origin)
 	else:
-		for z in range(0, CHUNK_SIZE, GRID_STEP):
+		# Adjacent triangles share samples, but keep their original flat normals.
+		for z in GroundGrid.SIDE:
 			if _budget_used():
 				await _resume_build
-			for x in range(0, CHUNK_SIZE, GRID_STEP):
-				var a := _vertex(origin, x, z)
-				var b := _vertex(origin, x + GRID_STEP, z)
-				var c := _vertex(origin, x, z + GRID_STEP)
-				var d := _vertex(origin, x + GRID_STEP, z + GRID_STEP)
-				_triangle(surface, origin, a, b, c)
-				_triangle(surface, origin, b, d, c)
+			for x in GroundGrid.SIDE:
+				var world := origin + Vector2(x, z) * GRID_STEP
+				var h := _height_sample(world.x, world.y)
+				grid.heights.append(h)
+				grid.points.append(Vector3(x * GRID_STEP, h, z * GRID_STEP))
+				_ground_attributes(grid, world)
+		for z in GroundGrid.SIDE - 1:
+			if _budget_used():
+				await _resume_build
+			for x in GroundGrid.SIDE - 1:
+				var i := z * GroundGrid.SIDE + x
+				grid.triangle(surface, i, i + 1, i + GroundGrid.SIDE)
+				grid.triangle(surface, i + 1, i + GroundGrid.SIDE + 1, i + GroundGrid.SIDE)
 
+	if _budget_used():
+		await _resume_build
 	var arrays := surface.commit_to_arrays()
-	_add_water(chunk,arrays)
+	await _add_water(chunk,arrays)
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
 	var ground := MeshInstance3D.new()
@@ -770,7 +899,7 @@ func _build_chunk(coord: Vector2i, ramp: Ramp) -> Node3D:
 	chunk.add_child(ground)
 	if ramp != null:
 		chunk.add_child(ramp.build(origin, height_at))
-	await _scatter(chunk, origin, coord, ramp)
+	await _scatter(chunk, origin, coord, ramp, grid)
 	_add_street_lamps(chunk, origin)
 	return chunk
 
@@ -811,28 +940,56 @@ func _build_alpine_grid(surface: SurfaceTool, origin: Vector2) -> void:
 				for index in [i-side-1,i-side,i-1,i-side,i,i-1]:
 					surface.add_index(index)
 
-func _triangle(surface: SurfaceTool, origin: Vector2, a: Vector3, b: Vector3, c: Vector3) -> void:
-	var normal := (c - a).cross(b - a).normalized()
-	for point in [a, b, c]:
+class GroundGrid:
+	const SIDE := CHUNK_SIZE / GRID_STEP + 1
+	var heights := PackedFloat64Array()
+	var points := PackedVector3Array()
+	var custom := PackedColorArray()
+	var colors := PackedColorArray()
+	var uv := PackedVector2Array()
+	var uv2 := PackedVector2Array()
+
+	func triangle(surface: SurfaceTool, a: int, b: int, c: int) -> void:
+		var normal := (points[c] - points[a]).cross(points[b] - points[a]).normalized()
 		surface.set_normal(normal)
-		var world := origin + Vector2(point.x, point.z)
-		var bank := water_distance(world)
-		var coast_d := inland(world)
-		var dirt := 1. - smoothstep(3., 5., park_distance(world))
-		surface.set_custom(0,Color(sand_weight(world),mountain_weight(world),field_weight(world),dirt))
-		surface.set_uv2(Vector2(coast_d, bank))
-		var axes := highway_axes(world)
-		var limits := Vector2(maxf(maxf(-470.-world.y,world.y-530.),17.5-absf(world.y-150.)),absf(world.x)-600.)
-		# Suppress false centre lines where the nearest road changes.
-		if absf(axes.x) > 15.:
-			limits.x = 10.
-		if absf(axes.y) > 15.:
-			limits.y = 10.
-		surface.set_color(Color(clampf(.5+axes.x/20.,0.,1.),clampf(.5+axes.y/20.,0.,1.),
-			clampf(limits.x/10.,0.,1.),clampf(limits.y/10.,0.,1.)))
-		surface.set_uv(Vector2(_gravel(world,bank,coast_d),
-			.5 + .8 * _color_noise.get_noise_2d(world.x, world.y)))
-		surface.add_vertex(point)
+		for i: int in [a, b, c]:
+			surface.set_custom(0, custom[i])
+			surface.set_uv2(uv2[i])
+			surface.set_color(colors[i])
+			surface.set_uv(uv[i])
+			surface.add_vertex(points[i])
+
+	# Same interpolation and precision as height_at, scoped to this build only.
+	func scatter_height(world: Vector2, origin: Vector2, terrain: WorldGenerator) -> float:
+		var p := world - origin
+		if heights.is_empty() or p.x < 0. or p.y < 0. or p.x >= CHUNK_SIZE or p.y >= CHUNK_SIZE:
+			return terrain.height_at(world.x, world.y)
+		var x := floori(p.x / GRID_STEP)
+		var z := floori(p.y / GRID_STEP)
+		var u := (p.x - x * GRID_STEP) / GRID_STEP
+		var v := (p.y - z * GRID_STEP) / GRID_STEP
+		var i := z * SIDE + x
+		if u + v <= 1.:
+			return heights[i] * (1. - u - v) + heights[i+1] * u + heights[i+SIDE] * v
+		return heights[i+SIDE+1] * (u+v-1.) + heights[i+1] * (1.-v) + heights[i+SIDE] * (1.-u)
+
+
+func _ground_attributes(grid: GroundGrid, world: Vector2) -> void:
+	var bank := water_distance(world)
+	var coast_d := inland(world)
+	var dirt := 1. - smoothstep(3., 5., park_distance(world))
+	grid.custom.append(Color(sand_weight(world),mountain_weight(world),field_weight(world),dirt))
+	grid.uv2.append(Vector2(coast_d, bank))
+	var axes := highway_axes(world)
+	var limits := Vector2(maxf(maxf(-470.-world.y,world.y-530.),17.5-absf(world.y-150.)),absf(world.x)-600.)
+	if absf(axes.x) > 15.:
+		limits.x = 10.
+	if absf(axes.y) > 15.:
+		limits.y = 10.
+	grid.colors.append(Color(clampf(.5+axes.x/20.,0.,1.),clampf(.5+axes.y/20.,0.,1.),
+		clampf(limits.x/10.,0.,1.),clampf(limits.y/10.,0.,1.)))
+	grid.uv.append(Vector2(_gravel(world,bank,coast_d),
+		.5 + .8 * _color_noise.get_noise_2d(world.x, world.y)))
 
 
 # A small tuft of thin tapered blades, colour-graded from a dark base to a
@@ -880,7 +1037,7 @@ func _push_xform(dict: Dictionary, key: String, xform: Transform3D) -> void:
 	dict[key] = arr
 
 
-func _scatter(chunk: Node3D, origin: Vector2, coord: Vector2i, ramp: Ramp) -> void:
+func _scatter(chunk: Node3D, origin: Vector2, coord: Vector2i, ramp: Ramp, grid: GroundGrid) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(coord)
 	var trees: Dictionary = {}
@@ -913,7 +1070,7 @@ func _scatter(chunk: Node3D, origin: Vector2, coord: Vector2i, ramp: Ramp) -> vo
 			if rng.randf() < 0.15:
 				continue
 			var trail := _trail_distance(world.x, world.y)
-			var pos := Vector3(local.x, height_at(world.x, world.y), local.y)
+			var pos := Vector3(local.x, grid.scatter_height(world, origin, self), local.y)
 			var yaw := Basis(Vector3.UP, rng.randf_range(0.0, TAU))
 			if trail < 0.16:
 				continue
@@ -948,11 +1105,13 @@ func _scatter(chunk: Node3D, origin: Vector2, coord: Vector2i, ramp: Ramp) -> vo
 
 	# Rocks, fallen logs and mushrooms, randomly and sparsely placed.
 	for i in range(40):
+		if i % 8 == 0 and _budget_used():
+			await _resume_build
 		var local := Vector2(rng.randf_range(1.0, 63.0), rng.randf_range(1.0, 63.0))
 		var world := origin + local
 		if field_weight(world) > .3 or inland(world) < 42. or world.length_squared() < 81.0 or _clear_for_jump(world, ramp) or _reserved(world.x, world.y, 2.0):
 			continue
-		var pos := Vector3(local.x, height_at(world.x, world.y), local.y)
+		var pos := Vector3(local.x, grid.scatter_height(world, origin, self), local.y)
 		var yaw := Basis(Vector3.UP, rng.randf_range(0.0, TAU))
 		if not _natural_prop_clear(world):
 			continue
@@ -979,6 +1138,7 @@ func _scatter(chunk: Node3D, origin: Vector2, coord: Vector2i, ramp: Ramp) -> vo
 				stems.append(Transform3D(yaw,pos+Vector3.UP*.075))
 				caps.append(Transform3D(yaw,pos+Vector3.UP*.16))
 
+	var pilot := (origin + Vector2(32,32)).distance_to(VISUAL_PILOT_CENTER) <= 200.
 	# Dense grass across the meadow, but almost none on the bare gravel trail.
 	for i in range(GRASS_PER_CHUNK):
 		if i % 32 == 0 and _budget_used():
@@ -988,7 +1148,7 @@ func _scatter(chunk: Node3D, origin: Vector2, coord: Vector2i, ramp: Ramp) -> vo
 		if i % 2 == 0:
 			var bank := water_distance(world)
 			if bank > -.65 and bank < 3.4 and bridge_offset(world).x > 5. and inland(world) > 40. and _color_noise.get_noise_2d(world.x*1.7+240.,world.y*1.7) > .12:
-				var root := Vector3(local.x,height_at(world.x,world.y)-.09,local.y)
+				var root := Vector3(local.x,grid.scatter_height(world, origin, self)-.09,local.y)
 				var scale := .65 + .65 * _grass_sample(world)
 				var pose := Transform3D(Basis(Vector3.UP,i*2.4).scaled(Vector3.ONE*scale),root)
 				if bank > 1.5:
@@ -1004,51 +1164,72 @@ func _scatter(chunk: Node3D, origin: Vector2, coord: Vector2i, ramp: Ramp) -> vo
 			continue
 		if rng.randf() < 0.1:
 			continue
-		var pos := Vector3(local.x, height_at(world.x, world.y) + 0.02, local.y)
+		var pos := Vector3(local.x, grid.scatter_height(world, origin, self) + 0.02, local.y)
 		var yaw := Basis(Vector3.UP, rng.randf_range(0.0, TAU))
 		if pos.y > 41. and mountain_weight(world) > .5:
 			continue
 		if i % 13 == 0:
 			flowers.append(Transform3D(yaw, pos))
 		var base_size := rng.randf_range(0.8, 1.5)
+		# Pilot tufts use the finer grid below. Keep all seeded draws for flowers.
+		if pilot:
+			continue
 		var habitat := _grass_habitat(world)
 		if _grass_sample(world) < habitat.x:
 			grass.append(Transform3D(yaw.scaled_local(Vector3(base_size,base_size*habitat.y,base_size)),pos))
 
 	var undergrowth: Array[Transform3D] = []
-	var pilot := (origin + Vector2(32,32)).distance_to(VISUAL_PILOT_CENTER) <= 200.
 	var canopy := PackedVector2Array()
+	var batches := {}
 	for species in trees:
 		for pose: Transform3D in trees[species]:
 			canopy.append(origin + Vector2(pose.origin.x, pose.origin.z))
-		_add_pilot_plants(chunk, species, trees[species], pilot)
+		# Fir/spruce and oak/maple share variant sets in the detailed biome.
+		var group: String = species
+		if pilot and not _pilot_assets.meshes.get(species, []).is_empty():
+			group = "fir" if species in ["fir","spruce"] else "oak"
+		if not batches.has(group):
+			batches[group] = []
+		batches[group].append_array(trees[species])
+	var first_tree := chunk.get_child_count()
+	for species in batches:
+		_add_pilot_plants(chunk, species, batches[species], pilot)
+	var tree_batches := []
+	for i in range(first_tree, chunk.get_child_count()):
+		tree_batches.append(chunk.get_child(i))
+	chunk.set_meta(&"tree_batches", tree_batches)
 	chunk.set_meta(&"canopy", canopy)
 	for species in bushes:
 		_add_pilot_plants(chunk, species, bushes[species], pilot)
 	if pilot:
-		grass.clear()
 		# Separate visual RNG: never change existing obstacle or tree placement.
 		var detail_rng := RandomNumberGenerator.new()
 		detail_rng.seed = hash(coord) + 17421
 		var spacing := float([.85,.60,.45][Graphics.foliage])
 		var side := ceili(64./spacing)
 		for i in range(side*side):
-			if i % 64 == 0 and _budget_used():
+			if i % 16 == 0 and _budget_used():
 				await _resume_build
 			var local := Vector2((i % side + detail_rng.randf_range(.15,.85))*spacing,(floori(float(i)/side)+detail_rng.randf_range(.15,.85))*spacing)
 			if local.x >= 64. or local.y >= 64.:
 				continue
 			var world := origin + local
-			if surface_at(world.x,world.y) != SURFACE_GRASS or _reserved(world.x,world.y,1.) or _clear_for_jump(world,ramp) or water_distance(world)<1.2 or inland(world)<20.:
+			# _reserved with a 1 m margin already excludes roads and banks.
+			if _reserved(world.x,world.y,1.) or _clear_for_jump(world,ramp) or inland(world)<20.:
 				continue
-			var patch := _color_noise.get_noise_2d(world.x*2.5,world.y*2.5)
-			var habitat := _grass_habitat(world)
+			var trail := _trail_distance(world.x, world.y)
+			if trail < .13 or sand_weight(world) >= .5:
+				continue
+			var habitat := _grass_habitat(world, trail)
 			if _grass_sample(world) >= habitat.x:
 				continue
-			var pos := Vector3(local.x,height_at(world.x,world.y)+.015,local.y)
+			var pos := Vector3(local.x,grid.scatter_height(world, origin, self)+.015,local.y)
 			var size := detail_rng.randf_range(.85,1.25)
 			var yaw := Basis(Vector3.UP,detail_rng.randf_range(0.,TAU))
 			grass.append(Transform3D(yaw.scaled_local(Vector3(size,size*habitat.y,size)),pos))
+			if i % 97 != 0 and i % 11 != 0:
+				continue
+			var patch := _color_noise.get_noise_2d(world.x*2.5,world.y*2.5)
 			if i % 97 == 0 and patch > .15:
 				flowers.append(Transform3D(yaw,pos))
 			if i % 11 == 0 and patch > .12:
@@ -1069,7 +1250,7 @@ func _scatter(chunk: Node3D, origin: Vector2, coord: Vector2i, ramp: Ramp) -> vo
 			continue
 		if bank > 0. and (highway_distance(world)<5. or _trail_distance(world.x,world.y)<.18):
 			continue
-		var ground := height_at(world.x,world.y)
+		var ground := grid.scatter_height(world, origin, self)
 		var level := _water_level(inland(world))
 		var depth := level-ground
 		var pos := Vector3(local.x,ground,local.y)
@@ -1110,7 +1291,7 @@ func _scatter(chunk: Node3D, origin: Vector2, coord: Vector2i, ramp: Ramp) -> vo
 	_add_instances(chunk, _mushroom_stem, stems)
 	_add_instances(chunk, _mushroom_cap, caps)
 	if pilot:
-		_add_meadow_carpet(chunk,grass)
+		await _add_meadow_carpet(chunk,grass)
 	else:
 		_add_instances(chunk, _pilot_grass if pilot else _grass_mesh, grass, false)
 	_add_instances(chunk, _plants["reeds"], reeds, false, 110.)
@@ -1118,7 +1299,7 @@ func _scatter(chunk: Node3D, origin: Vector2, coord: Vector2i, ramp: Ramp) -> vo
 	_add_instances(chunk, _plants["rushes"], rushes, false, 110.)
 
 
-func _add_instances(chunk: Node3D, mesh: Mesh, transforms: Array, cast_shadow: bool = true, detail_range: float = 0., near_range: float = 0.) -> void:
+func _add_instances(chunk: Node3D, mesh: Mesh, transforms: Array, cast_shadow: bool = true, detail_range: float = 0.) -> void:
 	if transforms.is_empty():
 		return
 	var instances := MultiMesh.new()
@@ -1130,10 +1311,6 @@ func _add_instances(chunk: Node3D, mesh: Mesh, transforms: Array, cast_shadow: b
 	var visual := MultiMeshInstance3D.new()
 	visual.multimesh = instances
 	visual.extra_cull_margin = .5
-	if near_range > 0.:
-		visual.visibility_range_begin = near_range
-		visual.visibility_range_begin_margin = 8.
-		visual.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 	if detail_range > 0.:
 		visual.visibility_range_end = detail_range
 		visual.visibility_range_end_margin = 8.
@@ -1191,6 +1368,8 @@ func _add_water(chunk: Node3D, arrays: Array) -> void:
 	var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX] if arrays[Mesh.ARRAY_INDEX] != null else PackedInt32Array()
 	var indexed := not indices.is_empty()
 	for i in range(0,indices.size() if indexed else vertices.size(),3):
+		if i % 768 == 0 and _budget_used():
+			await _resume_build
 		var a := indices[i] if indexed else i
 		var b := indices[i+1] if indexed else i+1
 		var c := indices[i+2] if indexed else i+2
@@ -1445,14 +1624,15 @@ func visual_pilot_spawn() -> Vector3:
 	for z in range(137,394,2):
 		for x in range(692,949,2):
 			var p := Vector2(x,z)
+			var d := p.distance_squared_to(VISUAL_PILOT_CENTER)
+			if d >= score:
+				continue
 			if surface_at(p.x,p.y) != SURFACE_GRAVEL or _reserved(p.x,p.y,3.) or inland(p) < 55.:
 				continue
 			if _trail_distance(p.x,p.y) > .10 or water_distance(p) < 12.:
 				continue
-			var d := p.distance_squared_to(VISUAL_PILOT_CENTER)
-			if d < score:
-				score = d
-				best = p
+			score = d
+			best = p
 	return Vector3(best.x, riding_height(best.x,best.y) + 2.,best.y)
 
 
@@ -1472,6 +1652,8 @@ func _add_pilot_plants(chunk: Node3D, species: String, poses: Array, pilot: bool
 			var width := lerpf(.78,1.24,float(posmod(int(seed_value / 17),101))/100.)
 			var height := lerpf(.85,1.18,float(posmod(int(seed_value / 103),101))/100.)
 			pose.basis = pose.basis * Basis.from_scale(Vector3(width,height,width))
+		if _pilot_assets.placements.has(variants[variant]):
+			pose = pose * _pilot_assets.placements[variants[variant]]
 		groups[variant].append(pose)
 	var small := species in ["grass","flowers","undergrowth"]
 	if small:
@@ -1487,13 +1669,9 @@ func _add_pilot_plants(chunk: Node3D, species: String, poses: Array, pilot: bool
 			for cell in cells:
 				_add_instances(chunk,variants[i],cells[cell],false,distance)
 	else:
-		# Use existing inexpensive procedural meshes beyond the detailed tree range.
-		var distance := float([55,85,120][Graphics.foliage])
-		var far_poses: Array = []
+		# Native mesh LOD keeps each tree's silhouette, scale and wind at distance.
 		for i in variants.size():
-			_add_instances(chunk,variants[i],groups[i],cast_shadow,distance)
-			far_poses.append_array(groups[i])
-		_add_instances(chunk,_plants[species],far_poses,false,0.,distance)
+			_add_instances(chunk,variants[i],groups[i],cast_shadow)
 
 func _natural_prop_clear(p: Vector2) -> bool:
 	return highway_distance(p) > LANE_EDGE + 2.5 and _trail_distance(p.x,p.y) > .23
@@ -1549,13 +1727,13 @@ func _build_natural_log() -> ArrayMesh:
 	return st.commit()
 
 # Continuous world-space habitat fields: no chunk-local patch boundaries.
-func _grass_habitat(p: Vector2) -> Vector2:
+func _grass_habitat(p: Vector2, trail := -1.) -> Vector2:
 	var broad := _color_noise.get_noise_2d(p.x*.62+913.,p.y*.62-407.)
 	var detail := _color_noise.get_noise_2d(p.x*2.8-173.,p.y*2.8+531.)
 	var habitat := broad*.78+detail*.22
 	var cover := smoothstep(-.30,.16,habitat)
 	var height := smoothstep(-.15,.38,habitat)
-	var edge := smoothstep(.135,.23,_trail_distance(p.x,p.y))
+	var edge := smoothstep(.135,.23,trail if trail >= 0. else _trail_distance(p.x,p.y))
 	var sand := sand_weight(p)
 	return Vector2(lerpf(.035,1.,cover)*lerpf(.42,1.,edge)*(1.-sand*.8),lerpf(.30,2.1,height)*lerpf(.55,1.,edge))
 
@@ -1566,6 +1744,8 @@ func _add_meadow_carpet(chunk: Node3D, poses: Array) -> void:
 	if _meadow_carpet == null:
 		var st := SurfaceTool.new()
 		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		var medium := PackedInt32Array()
+		var far := PackedInt32Array()
 		var rng := RandomNumberGenerator.new()
 		rng.seed = 71023
 		# Segmented tapered blade strip, adapted from Francisco Cidade's
@@ -1595,21 +1775,35 @@ func _add_meadow_carpet(chunk: Node3D, poses: Array) -> void:
 				indices.append_array([k,k+2,k+1,k+1,k+2,k+3])
 			indices.append_array([8,10,9])
 			var shade := rng.randf_range(.8,1.)
-			for j in indices:
+			for j in points.size():
 				st.set_uv(Vector2(shade,heights[j]))
 				st.set_normal(Vector3.UP)
 				st.add_vertex(points[j])
-		_meadow_carpet = st.commit()
+			# All 19 blades keep their root and tip at every screen-space LOD.
+			var base := i * points.size()
+			for j in indices:
+				st.add_index(base + j)
+			for j in [0,4,1,1,4,5,4,8,5,5,8,9,8,10,9]:
+				medium.append(base + j)
+			for j in [0,6,1,1,6,7,6,10,7]:
+				far.append(base + j)
+		_meadow_carpet = ArrayMesh.new()
+		_meadow_carpet.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, st.commit_to_arrays(), [], {.008: medium, .018: far})
 		var mat := ShaderMaterial.new()
 		mat.shader = preload("res://scripts/meadow_carpet.gdshader")
 		_meadow_carpet.surface_set_material(0,mat)
 	var cells: Dictionary = {}
-	for pose in poses:
+	for i in poses.size():
+		if i % 256 == 0 and _budget_used():
+			await _resume_build
+		var pose: Transform3D = poses[i]
 		var cell := Vector2i(floori(pose.origin.x/16.),floori(pose.origin.z/16.))
 		if not cells.has(cell):
 			cells[cell] = []
 		cells[cell].append(pose)
 	for cell in cells:
+		if _budget_used():
+			await _resume_build
 		_add_instances(chunk,_meadow_carpet,cells[cell],false,float([32,48,64][Graphics.foliage]))
 
 var _bank_rocks: Array[Mesh] = []

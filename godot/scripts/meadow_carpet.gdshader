@@ -8,7 +8,8 @@ varying float patch;
 void vertex(){
 	vec3 origin = MODEL_MATRIX[3].xyz;
 	float h = UV.y;
-	vec3 dir = normalize(inverse(mat3(MODEL_MATRIX))*vec3(weather_wind.x,0.,weather_wind.z));
+	// Tufts only rotate around Y and have identical X/Z scale.
+	vec3 dir = normalize(transpose(mat3(MODEL_MATRIX))*vec3(weather_wind.x,0.,weather_wind.z));
 	float gust = sin(dot(origin.xz,weather_wind.xz)*.32-TIME*1.8);
 	VERTEX += dir * (.035+.025*gust) * h*h*weather_wind.y;
 	patch = .5+.5*sin(origin.x*.23+sin(origin.z*.31));

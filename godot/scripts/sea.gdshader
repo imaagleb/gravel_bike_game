@@ -49,12 +49,15 @@ void fragment(){
  float d = dot(q,normalize(side-dir*.25))*17.1+t*1.6;
  float fade = 1.-smoothstep(45.,180.,length(VERTEX));
  vec2 slope = (dir*cos(a)*.021+normalize(side+dir*.38)*cos(b)*.016+normalize(dir-side*.85)*cos(c)*.011*fade+side*cos(d)*.007*fade)*mix(.25,1.3,gust);
- vec2 cell = floor(world*1.8);
- vec2 local = fract(world*1.8)-.5;
- float phase = fract(TIME*1.7+hash21(cell));
- float radius = length(local);
- float ring = sin((radius-phase*.48)*85.)*(1.-smoothstep(.02,.07,abs(radius-phase*.48)))*(1.-phase);
- slope = slope*(.35+wind*.65)+local*ring*.10*weather_wet;
+ slope *= .35+wind*.65;
+ if (weather_wet > 0.) {
+   vec2 cell = floor(world*1.8);
+   vec2 local = fract(world*1.8)-.5;
+   float phase = fract(TIME*1.7+hash21(cell));
+   float radius = length(local);
+   float ring = sin((radius-phase*.48)*85.)*(1.-smoothstep(.02,.07,abs(radius-phase*.48)))*(1.-phase);
+   slope += local*ring*.10*weather_wet;
+ }
  vec3 n = normalize((VIEW_MATRIX*vec4(-slope.x,1.,-slope.y,0.)).xyz);
  if (!FRONT_FACING) { n = -n; }
  NORMAL = n;
@@ -81,23 +84,26 @@ void fragment(){
  water = mix(water,reflection_color,clamp(.08+fresnel*.92+reflection.a*.12,0.,1.));
  water *= mix(.88,1.10,gust);
  water = mix(water,vec3(.16,.27,.32),fresnel*.12);
- // Two travelling wave trains with slowly varying local envelopes.
- float shore_group = noise2(world*.12+vec2(TIME*.035,-TIME*.018));
- float shore_speed = 1.15+wind*.55;
- float shore_phase = bank*5.1+TIME*shore_speed+noise2(world*.48)*3.2+sin(TIME*.24+shore_group*6.)*.8;
- float secondary_phase = bank*8.8+TIME*shore_speed*1.37+noise2(world*.29+vec2(8.))*5.;
- float crest = pow(max(0.,cos(shore_phase)),mix(7.,19.,shore_group));
- float secondary = pow(max(0.,cos(secondary_phase)),15.);
  float shore_mask = (1.-smoothstep(.15,4.2+wind*.35+weather_wet*.25,bank))*smoothstep(.015,.09,bank);
- float broken = smoothstep(.22,.72,noise2(world*2.1+vec2(TIME*.09)));
- float pulse = smoothstep(.18,.8,shore_group);
- float wash = pow(max(0.,cos(shore_phase-.65)),4.)*.18;
- float foam_lace = smoothstep(.32,.68,noise2(world*5.2+dir*TIME*.12));
- float foam = (crest*mix(.22,1.,pulse)+secondary*.24+wash)*shore_mask*broken*.70;
- foam = clamp(foam*mix(.55,1.25,foam_lace)*(1.+weather_wet*.25),0.,.75);
- foam *= mix(1.,.65,smoothstep(35.,100.,length(VERTEX)));
- water *= 1.-shore_mask*(.085*sin(shore_phase)+.035*sin(secondary_phase))*mix(.5,1.4,pulse);
- water = mix(water,vec3(.69,.80,.77),foam);
+ float foam = 0.;
+ if (shore_mask > 0.) {
+  // Two travelling wave trains with slowly varying local envelopes.
+   float shore_group = noise2(world*.12+vec2(TIME*.035,-TIME*.018));
+   float shore_speed = 1.15+wind*.55;
+   float shore_phase = bank*5.1+TIME*shore_speed+noise2(world*.48)*3.2+sin(TIME*.24+shore_group*6.)*.8;
+   float secondary_phase = bank*8.8+TIME*shore_speed*1.37+noise2(world*.29+vec2(8.))*5.;
+   float crest = pow(max(0.,cos(shore_phase)),mix(7.,19.,shore_group));
+   float secondary = pow(max(0.,cos(secondary_phase)),15.);
+   float broken = smoothstep(.22,.72,noise2(world*2.1+vec2(TIME*.09)));
+   float pulse = smoothstep(.18,.8,shore_group);
+   float wash = pow(max(0.,cos(shore_phase-.65)),4.)*.18;
+   float foam_lace = smoothstep(.32,.68,noise2(world*5.2+dir*TIME*.12));
+   foam = (crest*mix(.22,1.,pulse)+secondary*.24+wash)*shore_mask*broken*.70;
+   foam = clamp(foam*mix(.55,1.25,foam_lace)*(1.+weather_wet*.25),0.,.75);
+   foam *= mix(1.,.65,smoothstep(35.,100.,length(VERTEX)));
+   water *= 1.-shore_mask*(.085*sin(shore_phase)+.035*sin(secondary_phase))*mix(.5,1.4,pulse);
+   water = mix(water,vec3(.69,.80,.77),foam);
+ }
  ALBEDO = mix(water,vec3(.76,.83,.77),foam);
  ROUGHNESS = mix(mix(.045,.18,clamp(wind*.28+weather_wet*.35+gust*.25,0.,1.)),.48,foam);
  SPECULAR = mix(.85,.35,foam);

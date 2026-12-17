@@ -137,6 +137,9 @@ func _ready() -> void:
 	terrain = TerrainScript.new()
 	audio.terrain = terrain
 	add_child(terrain)
+	var stats := preload("res://scripts/stream_stats.gd").new()
+	stats.world = terrain
+	add_child(stats)
 
 	bike = BikeScript.new()
 	bike.position = terrain.visual_pilot_spawn() if not open_map_on_start else Vector3(0, terrain.height_at(0.0, 0.0) + 2.0, 0.0)

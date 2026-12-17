@@ -3,6 +3,7 @@ extends RefCounted
 const PACK := "res://models/trees/gravel_rally_forest/scene.gltf"
 const VARIANTS := {"fir":["Tall black pine","Black pine","Cypress"],"spruce":["Pine","Plantation pine"],"oak":["Oak","Beech","Plane"],"birch":["Birch","Poplar"],"maple":["Hornbeam","Walnut"],"bush":["Bush","Thicket"],"heather":["Juniper","Scrub"]}
 var meshes: Dictionary = {}
+var placements: Dictionary[Mesh, Transform3D] = {}
 const WIND := preload("res://scripts/vegetation_wind.gdshader")
 
 const NATURE := "res://models/nature_megakit/"
@@ -20,15 +21,11 @@ func prepare() -> void:
 	for kind in ["oak","maple"]:
 		meshes[kind] = broad
 	meshes["birch"] = broad
+	var shrubs: Array = []
+	_load_variant(shrubs,"Bush_Common",1.25)
+	_load_variant(shrubs,"Bush_Common_Flowers",1.25)
 	for kind in ["bush","heather"]:
-		var shrubs: Array = []
-		_load_variant(shrubs,"Bush_Common",1.25)
-		_load_variant(shrubs,"Bush_Common_Flowers",1.25)
 		meshes[kind] = shrubs
-	var grass: Array = []
-	for name in ["Grass_Common_Short","Grass_Common_Tall","Grass_Wispy_Short","Grass_Wispy_Tall"]:
-		_load_variant(grass,name,.28 if "Short" in name else .42)
-	meshes["grass"] = grass
 	var flowers: Array = []
 	for name in ["Flower_3_Group","Flower_4_Group","Clover_1","Clover_2"]:
 		_load_variant(flowers,name,.35)
@@ -37,7 +34,7 @@ func prepare() -> void:
 	for name in ["Clover_1","Clover_2","Grass_Common_Tall","Grass_Wispy_Tall","Bush_Common_Flowers"]:
 		_load_variant(undergrowth,name,.65 if name == "Fern_1" else .42)
 	meshes["undergrowth"] = undergrowth
-	if pine.is_empty() or grass.is_empty():
+	if pine.is_empty() or broad.is_empty():
 		push_warning("Nature MegaKit missing: run install_nature.py and import in Godot. Using classic vegetation.")
 
 func _load_variant(list: Array, name: String, height: float) -> void:
@@ -78,6 +75,21 @@ func _normalize(parts: Array, height: float) -> ArrayMesh:
 	var scale_factor := height / bounds.size.y
 	var pivot := bounds.position + Vector3(bounds.size.x*.5,0,bounds.size.z*.5)
 	var normalize := Transform3D(Basis.IDENTITY.scaled(Vector3.ONE*scale_factor),-pivot*scale_factor)
+	# Baking through SurfaceTool discards imported LOD index buffers. For upright
+	# single-mesh plants apply the identical normalization to each instance instead.
+	if parts.size() == 1 and parts[0][0] is ArrayMesh and parts[0][1].basis.is_equal_approx(Basis.IDENTITY):
+		var native := parts[0][0].duplicate() as ArrayMesh
+		placements[native] = normalize * parts[0][1]
+		for i in native.get_surface_count():
+			var source_material: Material = parts[0][2][i]
+			if source_material != null:
+				var material := _wind_material(source_material, height)
+				if material is ShaderMaterial and material.shader == WIND:
+					material.set_shader_parameter("plant_height", bounds.size.y)
+					material.set_shader_parameter("plant_base", pivot - parts[0][1].origin)
+					material.set_shader_parameter("bend", (.12 if height > 3. else height*.23) / scale_factor)
+				native.surface_set_material(i, material)
+		return native
 	var result := ArrayMesh.new()
 	for part in parts:
 		var source: Mesh = part[0]

@@ -50,11 +50,14 @@ void fragment() {
 	field = mix(field, shore, 1. - smoothstep(-9., -4., world.y));
 	field = mix(field, mix(shore, meadow, smoothstep(12., 30., UV2.x)), 1. - smoothstep(65., 165., UV2.x));
 	float bank_patch = noise2(world.xz*.85);
-	float bank_edge = UV2.y + (bank_patch-.5)*2.2;
-	vec3 sediment = mix(vec3(.19,.15,.09),vec3(.53,.44,.27),noise2(world.xz*3.4));
-	float pebble = smoothstep(.58,.79,noise2(world.xz*17.));
-	sediment = mix(sediment,vec3(.36,.37,.31),pebble*.75);
-	field = mix(sediment, field, smoothstep(-.1, 2.8, bank_edge));
+	// The bank perturbation is bounded by 1.1 m.
+	if (UV2.y < 3.9) {
+		float bank_edge = UV2.y + (bank_patch-.5)*2.2;
+		vec3 sediment = mix(vec3(.19,.15,.09),vec3(.53,.44,.27),noise2(world.xz*3.4));
+		float pebble = smoothstep(.58,.79,noise2(world.xz*17.));
+		sediment = mix(sediment,vec3(.36,.37,.31),pebble*.75);
+		field = mix(sediment, field, smoothstep(-.1, 2.8, bank_edge));
+	}
 	vec2 cell = world.xz * vec2(5., 7.);
 	float seed = hash(floor(cell));
 	vec2 center = .21 + .58 * vec2(hash(floor(cell) + 32.), hash(floor(cell) + 77.));
@@ -85,14 +88,17 @@ void fragment() {
 		field = mix(field,mix(slope,vec3(.94,.97,1.),snow),alpine*smoothstep(36.,94.,UV2.x)*smoothstep(1.,6.,UV2.y));
 	}
 	// Path-relative worn tracks follow the existing curved road network.
-	float wear = noise2(world.xz*.19);
-	float car_presence = smoothstep(.64,.79,noise2(world.xz*.025));
-	float car = (1.-smoothstep(.006,.013,abs(path-.042))) * car_presence;
-	float bike_center = .014 + .009*noise2(world.xz*.12);
-	float bike = (1.-smoothstep(.0018,.0055,abs(path-bike_center))) * smoothstep(.22,.58,wear);
-	float bike_outer = (1.-smoothstep(.0015,.0045,abs(path-.085-.008*noise2(world.xz*.08)))) * smoothstep(.48,.75,wear);
-	float tread = .65+.35*noise2(world.xz*13.);
-	float tracks = car*.16*tread + (bike+bike_outer)*.095;
+	float tracks = 0.;
+	if (path < .1) {
+		float wear = noise2(world.xz*.19);
+		float car_presence = smoothstep(.64,.79,noise2(world.xz*.025));
+		float car = (1.-smoothstep(.006,.013,abs(path-.042))) * car_presence;
+		float bike_center = .014 + .009*noise2(world.xz*.12);
+		float bike = (1.-smoothstep(.0018,.0055,abs(path-bike_center))) * smoothstep(.22,.58,wear);
+		float bike_outer = (1.-smoothstep(.0015,.0045,abs(path-.085-.008*noise2(world.xz*.08)))) * smoothstep(.48,.75,wear);
+		float tread = .65+.35*noise2(world.xz*13.);
+		tracks = car*.16*tread + (bike+bike_outer)*.095;
+	}
 	vec3 trail = mix(gravel,vec3(.87,.64,.34),sand) * (.93 + .14 * UV.y - tracks);
 	trail = mix(trail, vec3(.56,.245,.095) * (.90 - tracks + .16 * UV.y), dirt);
 	trail *= 1. + stone * fade * (seed - .54) * .62 * (1.-sand*.85);
@@ -140,18 +146,21 @@ void fragment() {
 	vec3 grad = sign(det)*(dFdx(bump)*r1+dFdy(bump)*r2);
 	NORMAL = normalize(NORMAL*max(abs(det),.000001)-grad*.018*pilot*fade);
 	float bank_distance = min(UV2.x,UV2.y);
-	// Approximate run-up and slow drainage, without a persistent wetness buffer.
-	float shore_wind = clamp(weather_wind.y,0.,2.);
-	float shore_group = noise2(world.xz*.12+vec2(TIME*.035,-TIME*.018));
-	float run_phase = TIME*(.72+shore_wind*.55)+noise2(world.xz*.48)*3.2+sin(TIME*.24+shore_group*6.)*.8;
-	float runup = pow(.5+.5*cos(run_phase-.9),2.);
-	float reach = .22+runup*(.25+.28*shore_wind)*mix(.4,1.,shore_group);
-	float wet_bank = max((1.-smoothstep(.05,.45,bank_distance)),(1.-smoothstep(reach,reach+.38,bank_distance+(bank_patch-.5)*.35))*.85);
-	wet_bank *= 1.-smoothstep(2.,4.,bank_distance);
-	float bank_detail = (1.-smoothstep(1.5,4.5,abs(bank_distance)))*fade;
-	float gravel_detail = noise2(world.xz*26.);
-	ALBEDO *= 1.+(gravel_detail-.5)*.32*bank_detail;
-	ALBEDO *= mix(vec3(1.),vec3(.65,.69,.67),wet_bank*.85);
+	float wet_bank = 0.;
+	if (bank_distance < 4.5) {
+		// Approximate run-up and slow drainage, without a persistent wetness buffer.
+		float shore_wind = clamp(weather_wind.y,0.,2.);
+		float shore_group = noise2(world.xz*.12+vec2(TIME*.035,-TIME*.018));
+		float run_phase = TIME*(.72+shore_wind*.55)+noise2(world.xz*.48)*3.2+sin(TIME*.24+shore_group*6.)*.8;
+		float runup = pow(.5+.5*cos(run_phase-.9),2.);
+		float reach = .22+runup*(.25+.28*shore_wind)*mix(.4,1.,shore_group);
+		wet_bank = max((1.-smoothstep(.05,.45,bank_distance)),(1.-smoothstep(reach,reach+.38,bank_distance+(bank_patch-.5)*.35))*.85);
+		wet_bank *= 1.-smoothstep(2.,4.,bank_distance);
+		float bank_detail = (1.-smoothstep(1.5,4.5,abs(bank_distance)))*fade;
+		float gravel_detail = noise2(world.xz*26.);
+		ALBEDO *= 1.+(gravel_detail-.5)*.32*bank_detail;
+		ALBEDO *= mix(vec3(1.),vec3(.65,.69,.67),wet_bank*.85);
+	}
 	float wetness = weather_wet * mix(.55,1.,road_mask);
 	ALBEDO *= mix(vec3(1.),vec3(.62,.67,.70),wetness);
 	float damp_patch = smoothstep(.48,.75,patch)*wetness*road_mask;
