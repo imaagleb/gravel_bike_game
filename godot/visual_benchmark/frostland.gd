@@ -14,6 +14,7 @@ var camera: Camera3D
 var speed := 0.0
 var mats := {}
 var hud: Label
+var loading := true
 
 func center(z: float) -> float:
 	return 12.0 * sin(z * 0.025) + 5.0 * sin(z * 0.051)
@@ -52,6 +53,20 @@ func box_at(p: Vector3, size: Vector3, mat: Material) -> MeshInstance3D:
 
 func _ready() -> void:
 	_setup_input_map()
+	camera = Camera3D.new()
+	add_child(camera)
+	camera.current = true
+	camera.fov = 72
+	var layer := CanvasLayer.new()
+	add_child(layer)
+	hud = Label.new()
+	layer.add_child(hud)
+	hud.position = Vector2(24,24)
+	hud.add_theme_font_size_override("font_size",20)
+	camera.position = Vector3(0,14,-8)
+	camera.look_at(Vector3(0,9,10))
+	hud.text = "Loading Frostland..."
+	await get_tree().process_frame
 	_trainer_ride = Trainer.active
 	rng.seed = 7201
 	snow_udp.connect_to_host("127.0.0.1",5005)
@@ -92,7 +107,7 @@ func _ready() -> void:
 	env.fog_depth_begin = 25.
 	env.fog_depth_end = 145.
 	_setup_snow()
-	build_ground()
+	await build_ground()
 	var water := material(Color("#a5c9db"))
 	water.roughness = 0.28
 	box_at(Vector3(290,-0.5,600),Vector3(550,1,1500),water)
@@ -140,16 +155,7 @@ func _ready() -> void:
 	bike.manual_drive = not _trainer_ride
 	add_child(bike)
 	reset_ride()
-	camera = Camera3D.new()
-	add_child(camera)
-	camera.current = true
-	camera.fov = 72
-	var layer := CanvasLayer.new()
-	add_child(layer)
-	hud = Label.new()
-	layer.add_child(hud)
-	hud.position = Vector2(24,24)
-	hud.add_theme_font_size_override("font_size",20)
+	loading = false
 
 func build_ground() -> void:
 	var road := ShaderMaterial.new()
@@ -161,6 +167,8 @@ func build_ground() -> void:
 		var right: float = [-3.0,3.0,65.0][band]
 		var cols := 6 if band == 1 else 30
 		for j in range(640):
+			if j % 64 == 0:
+				await get_tree().process_frame
 			var z := -40.0 + j*2.0
 			for i in range(cols):
 				var a := lerpf(left,right,float(i)/cols)
@@ -217,7 +225,7 @@ func reset_ride() -> void:
 	bike.speed = 0.0
 
 func _physics_process(delta: float) -> void:
-	if not is_instance_valid(bike):
+	if loading or not is_instance_valid(bike):
 		return
 	var drive := Input.get_axis("brake", "accelerate")
 	if not Input.is_action_pressed("balance_mode"):
@@ -344,7 +352,7 @@ var _weather: Node
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("pause_ride"):
 		get_tree().change_scene_to_file(MENU_SCENE)
-	elif event.is_action_pressed("next_camera"):
+	elif not loading and event.is_action_pressed("next_camera"):
 		cockpit = not cockpit
 		bike._model.set_cockpit(cockpit)
 		camera.near = .035 if cockpit else .05
