@@ -73,11 +73,12 @@ func _ready() -> void:
 	hardware_title = _technical(ui, "02 / ПОДКЛЮЧЕНИЕ УСТРОЙСТВ", 0, 0, 13, TEXT)
 	view_title = _technical(ui, "CAMERA / VIEW", 0, 0, 12, TEXT)
 	_technical(ui, "01 / RIDE MODE", 64, 184, 15, LIME)
-	_text(ui, "Выбор режима", 60, 218, 48, TEXT, true)
-	_technical(ui, "01 / OPEN WORLD", 65, 318, 13, MINT)
-	_technical(ui, "02 / ROUTES", 65, 444, 13, MINT)
-	_play = _button(ui, "Свободный заезд  →", Rect2(64, 344, 410, 76), _start_ride, true)
-	_routes = _button(ui, "Маршруты · 16  →", Rect2(64, 470, 410, 76), _start_ride.bind(true))
+	_text(ui, "Выбор карты", 60, 218, 48, TEXT, true)
+	_technical(ui, "01 / ORIGINAL ISLAND", 65, 298, 13, MINT)
+	_technical(ui, "02 / ALPINE COAST · NEW GRAPHICS", 65, 462, 13, MINT)
+	_play = _button(ui, "Original Island  →", Rect2(64, 322, 410, 60), _start_ride, true)
+	_routes = _button(ui, "Маршруты · 16  →", Rect2(64, 390, 410, 48), _start_ride.bind(true))
+	_button(ui, "Alpine Coast  →", Rect2(64, 486, 410, 68), _start_alpine)
 	_play.name = "Play"
 	_exit = _button(ui, "Выйти из игры", Rect2(0, 0, 200, 46), _quit_game)
 	_exit.name = "Exit"
@@ -402,3 +403,6 @@ func _set_hardware_visibility() -> void:
 	for node in [_device, _cadence_panel, _bar_panel, _control_panel, hardware_title]:
 		node.visible = _hardware_open
 	_hardware_toggle.text = "02 / CLOSE" if _hardware_open else "02 / HARDWARE"
+
+func _start_alpine() -> void:
+	get_tree().change_scene_to_file("res://visual_benchmark/alpine_coast.tscn")
