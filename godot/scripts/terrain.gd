@@ -845,19 +845,27 @@ func _build_grass_mesh(pilot := false) -> ArrayMesh:
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 90210
-	var blades := 13 if pilot else 7
+	var blades := 24 if pilot else 7
 	var base_color := Color("315d38") if pilot else Color("438447")
 	var tip_color := Color("83a94d") if pilot else Color("bfdb54")
 	for b in range(blades):
 		var ang := TAU * float(b) / float(blades) + rng.randf_range(-0.4, 0.4)
 		var dir := Vector2(cos(ang), sin(ang))
 		var root := dir * rng.randf_range(0.02, 0.12)
-		var blade_height := rng.randf_range(0.15, 0.34)
-		var half_w := rng.randf_range(0.022, 0.045)
+		var blade_height := rng.randf_range(0.18, 0.40) if pilot else rng.randf_range(0.15, 0.34)
+		var half_w := rng.randf_range(0.009, 0.018) if pilot else rng.randf_range(0.022, 0.045)
 		var side := Vector3(-dir.y, 0.0, dir.x) * half_w
 		var base := Vector3(root.x, 0.0, root.y)
 		var tip := Vector3(root.x + dir.x * blade_height * 0.4, blade_height, root.y + dir.y * blade_height * 0.4)
 		var c_base := base_color * rng.randf_range(0.8, 1.2)
+		if pilot:
+			var mid := base.lerp(tip,.55) - Vector3(dir.x,0,dir.y)*blade_height*.10
+			var points := [base-side,base+side,mid+side*.65,base-side,mid+side*.65,mid-side*.65,mid-side*.65,mid+side*.65,tip]
+			for i in points.size():
+				st.set_normal(Vector3.UP)
+				st.set_color(c_base.lerp(tip_color,clampf(points[i].y/blade_height,0.,1.)))
+				st.add_vertex(points[i])
+			continue
 		st.set_normal(Vector3.UP)
 		st.set_color(c_base)
 		st.add_vertex(base - side)
@@ -1009,6 +1017,25 @@ func _scatter(chunk: Node3D, origin: Vector2, coord: Vector2i, ramp: Ramp) -> vo
 	for species in bushes:
 		_add_pilot_plants(chunk, species, bushes[species], pilot)
 	if pilot:
+		# Separate visual RNG: never change existing obstacle or tree placement.
+		var detail_rng := RandomNumberGenerator.new()
+		detail_rng.seed = hash(coord) + 17421
+		for i in range(3800):
+			if i % 64 == 0 and _budget_used():
+				await _resume_build
+			var local := Vector2(detail_rng.randf_range(0.,63.),detail_rng.randf_range(0.,63.))
+			var world := origin + local
+			if surface_at(world.x,world.y) != SURFACE_GRASS or _reserved(world.x,world.y,1.) or _clear_for_jump(world,ramp) or water_distance(world)<1.2 or inland(world)<20.:
+				continue
+			var patch := _color_noise.get_noise_2d(world.x*2.5,world.y*2.5)
+			if patch < -.15:
+				continue
+			var pos := Vector3(local.x,height_at(world.x,world.y)+.015,local.y)
+			var size := detail_rng.randf_range(.65,1.3)
+			var yaw := Basis(Vector3.UP,detail_rng.randf_range(0.,TAU))
+			grass.append(Transform3D(yaw.scaled(Vector3.ONE*size),pos))
+			if i % 19 == 0 and patch > .15:
+				flowers.append(Transform3D(yaw,pos))
 		flowers = flowers.filter(func(t: Transform3D): return _color_noise.get_noise_2d(origin.x+t.origin.x,origin.y+t.origin.z) > .05)
 	_add_instances(chunk, _plants["flowers"], flowers, false)
 	_add_instances(chunk, _pilot_rock if pilot else _rock, rocks)

@@ -36,7 +36,10 @@ func _scan(node: Node, parent_pose: Transform3D) -> void:
 
 func _collect(node: Node, pose: Transform3D, parts: Array) -> void:
 	if node is MeshInstance3D and node.mesh != null:
-		parts.append([node.mesh,pose])
+		var materials: Array = []
+		for i in node.mesh.get_surface_count():
+			materials.append(node.get_active_material(i))
+		parts.append([node.mesh,pose,materials])
 	for child in node.get_children():
 		var next := pose
 		if child is Node3D:
@@ -63,6 +66,14 @@ func _normalize(parts: Array, height: float) -> ArrayMesh:
 			var st := SurfaceTool.new()
 			st.begin(Mesh.PRIMITIVE_TRIANGLES)
 			st.append_from(source,i,normalize * part[1])
-			st.set_material(source.surface_get_material(i))
+			var surface_index := result.get_surface_count()
 			st.commit(result)
+			if result.get_surface_count() > surface_index:
+				var mat: Material = part[2][i]
+				if mat == null:
+					mat = source.surface_get_material(i)
+				if mat != null:
+					result.surface_set_material(surface_index,mat)
+				else:
+					push_warning("Visual pilot: missing imported tree material")
 	return result if result.get_surface_count() > 0 else null
