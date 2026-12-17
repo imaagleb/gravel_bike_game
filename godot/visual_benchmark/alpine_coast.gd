@@ -84,9 +84,7 @@ func _ready() -> void:
 	add_child(_weather)
 	_weather.setup(env, sun, sky_mat)
 	build_ground()
-	var water := material(Color("#216db2"))
-	water.roughness = 0.28
-	box_at(Vector3(290,-0.5,600),Vector3(550,1,1500),water)
+	build_ocean()
 	for i in range(26):
 		var z := float(i) * 55.0 - 100.0
 		var h := rng.randf_range(45,105)
@@ -142,6 +140,8 @@ func _ready() -> void:
 	hud.add_theme_font_size_override("font_size",20)
 
 func build_ground() -> void:
+	var grass_surface := ShaderMaterial.new()
+	grass_surface.shader = preload("res://visual_benchmark/alpine_grass.gdshader")
 	var road := ShaderMaterial.new()
 	road.shader = preload("res://visual_benchmark/gravel.gdshader")
 	for band in range(3):
@@ -155,13 +155,13 @@ func build_ground() -> void:
 			for i in range(cols):
 				var a := lerpf(left,right,float(i)/cols)
 				var b := lerpf(left,right,float(i+1)/cols)
-				for v in [Vector2(a,z),Vector2(b,z+2),Vector2(b,z),Vector2(a,z),Vector2(a,z+2),Vector2(b,z+2)]:
+				for v in [Vector2(a,z),Vector2(b,z),Vector2(b,z+2),Vector2(a,z),Vector2(b,z+2),Vector2(a,z+2)]:
 					var x: float = center(v.y)+v.x
 					st.set_uv(Vector2(x,v.y))
 					st.add_vertex(Vector3(x,height_at(x,v.y),v.y))
 		st.generate_normals()
 		var mesh := st.commit()
-		var n := mesh_at(mesh,Vector3.ZERO,road if band==1 else mats.grass)
+		var n := mesh_at(mesh,Vector3.ZERO,road if band==1 else grass_surface)
 		n.create_trimesh_collision()
 
 func tree(x: float,z: float,s: float) -> void:
@@ -339,3 +339,13 @@ func _unhandled_input(event: InputEvent) -> void:
 		bike._model.set_cockpit(cockpit)
 		camera.near = .035 if cockpit else .05
 		camera.fov = 85. if cockpit else 72.
+
+func build_ocean() -> void:
+	var ocean := PlaneMesh.new()
+	ocean.size = Vector2(1800, 2600)
+	ocean.subdivide_width = 180
+	ocean.subdivide_depth = 220
+	var water := ShaderMaterial.new()
+	water.shader = preload("res://visual_benchmark/alpine_ocean.gdshader")
+	var sea := mesh_at(ocean, Vector3(860, 0., 600), water)
+	sea.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
