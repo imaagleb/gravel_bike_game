@@ -121,7 +121,10 @@ func _physics_process(delta: float) -> void:
 	# Less steering authority when the front wheel is unloaded or in flight.
 	var grip := 1. - .32 * smoothstep(.08, .6, -balance_pitch)
 	if not airborne and not Input.is_action_just_pressed("jump"):
-		heading -= steer * TURN_RATE * grip * smoothstep(0., 1.2, speed) * delta
+		var steering_authority := smoothstep(0., 1.2, speed)
+		if at_shore:
+			steering_authority = maxf(.8, steering_authority)
+		heading -= steer * TURN_RATE * grip * steering_authority * delta
 	rotation.y = heading
 	var fwd := forward_dir()
 
