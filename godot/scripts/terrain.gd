@@ -1020,7 +1020,7 @@ func _scatter(chunk: Node3D, origin: Vector2, coord: Vector2i, ramp: Ramp) -> vo
 		# Separate visual RNG: never change existing obstacle or tree placement.
 		var detail_rng := RandomNumberGenerator.new()
 		detail_rng.seed = hash(coord) + 17421
-		for i in range(3800):
+		for i in range(12000 if not _pilot_assets.meshes.get("grass", []).is_empty() else 3800):
 			if i % 64 == 0 and _budget_used():
 				await _resume_build
 			var local := Vector2(detail_rng.randf_range(0.,63.),detail_rng.randf_range(0.,63.))
@@ -1037,7 +1037,7 @@ func _scatter(chunk: Node3D, origin: Vector2, coord: Vector2i, ramp: Ramp) -> vo
 			if i % 19 == 0 and patch > .15:
 				flowers.append(Transform3D(yaw,pos))
 		flowers = flowers.filter(func(t: Transform3D): return _color_noise.get_noise_2d(origin.x+t.origin.x,origin.y+t.origin.z) > .05)
-	_add_instances(chunk, _plants["flowers"], flowers, false)
+	_add_pilot_plants(chunk, "flowers", flowers, pilot, false)
 	_add_instances(chunk, _pilot_rock if pilot else _rock, rocks)
 	_add_instances(chunk, _sandstone, sandstone)
 	_add_instances(chunk, _plants["cactus"], cacti)
@@ -1045,7 +1045,10 @@ func _scatter(chunk: Node3D, origin: Vector2, coord: Vector2i, ramp: Ramp) -> vo
 	_add_instances(chunk, _log, logs)
 	_add_instances(chunk, _mushroom_stem, stems)
 	_add_instances(chunk, _mushroom_cap, caps)
-	_add_instances(chunk, _pilot_grass if pilot else _grass_mesh, grass, false)
+	if pilot and not _pilot_assets.meshes.get("grass", []).is_empty():
+		_add_pilot_plants(chunk, "grass", grass, true, false)
+	else:
+		_add_instances(chunk, _pilot_grass if pilot else _grass_mesh, grass, false)
 	_add_instances(chunk, _plants["reeds"], reeds, false)
 
 
@@ -1357,10 +1360,10 @@ func visual_pilot_spawn() -> Vector3:
 	return Vector3(best.x, riding_height(best.x,best.y) + 2.,best.y)
 
 
-func _add_pilot_plants(chunk: Node3D, species: String, poses: Array, pilot: bool) -> void:
+func _add_pilot_plants(chunk: Node3D, species: String, poses: Array, pilot: bool, cast_shadow: bool = true) -> void:
 	var variants: Array = _pilot_assets.meshes.get(species, []) if pilot else []
 	if variants.is_empty():
-		_add_instances(chunk,_plants[species],poses)
+		_add_instances(chunk,_plants[species],poses,cast_shadow)
 		return
 	var groups: Array = []
 	for mesh in variants:
@@ -1368,7 +1371,7 @@ func _add_pilot_plants(chunk: Node3D, species: String, poses: Array, pilot: bool
 	for i in poses.size():
 		groups[i % variants.size()].append(poses[i])
 	for i in variants.size():
-		_add_instances(chunk,variants[i],groups[i])
+		_add_instances(chunk,variants[i],groups[i],cast_shadow)
 
 func _build_pilot_rock() -> ArrayMesh:
 	var source := SphereMesh.new()

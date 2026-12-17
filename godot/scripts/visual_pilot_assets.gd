@@ -4,35 +4,47 @@ const PACK := "res://models/trees/gravel_rally_forest/scene.gltf"
 const VARIANTS := {"fir":["Tall black pine","Black pine","Cypress"],"spruce":["Pine","Plantation pine"],"oak":["Oak","Beech","Plane"],"birch":["Birch","Poplar"],"maple":["Hornbeam","Walnut"],"bush":["Bush","Thicket"],"heather":["Juniper","Scrub"]}
 var meshes: Dictionary = {}
 
+const NATURE := "res://models/nature_megakit/"
 func prepare() -> void:
-	var scene := load(PACK) as PackedScene
+	var pine: Array = []
+	var broad: Array = []
+	for i in range(1,6):
+		_load_variant(pine,"Pine_%d" % i,7.)
+		_load_variant(broad,"CommonTree_%d" % i,7.)
+	for kind in ["fir","spruce"]:
+		meshes[kind] = pine
+	for kind in ["oak","birch","maple"]:
+		meshes[kind] = broad
+	for kind in ["bush","heather"]:
+		var shrubs: Array = []
+		_load_variant(shrubs,"Bush_Common",1.25)
+		_load_variant(shrubs,"Bush_Common_Flowers",1.25)
+		meshes[kind] = shrubs
+	var grass: Array = []
+	for name in ["Grass_Common_Short","Grass_Common_Tall","Grass_Wispy_Short","Grass_Wispy_Tall"]:
+		_load_variant(grass,name,.28 if "Short" in name else .42)
+	meshes["grass"] = grass
+	var flowers: Array = []
+	for name in ["Flower_3_Group","Flower_4_Group","Clover_1","Clover_2","Fern_1"]:
+		_load_variant(flowers,name,.35)
+	meshes["flowers"] = flowers
+	if pine.is_empty() or grass.is_empty():
+		push_warning("Nature MegaKit missing: run install_nature.py and import in Godot. Using classic vegetation.")
+
+func _load_variant(list: Array, name: String, height: float) -> void:
+	var path := NATURE + name + ".gltf"
+	if not ResourceLoader.exists(path):
+		return
+	var scene := load(path) as PackedScene
 	if scene == null:
-		push_warning("Visual pilot: tree pack unavailable")
 		return
 	var root := scene.instantiate()
-	_scan(root, Transform3D.IDENTITY)
+	var parts: Array = []
+	_collect(root,root.transform if root is Node3D else Transform3D.IDENTITY,parts)
+	var mesh := _normalize(parts,height)
 	root.free()
-
-func _scan(node: Node, parent_pose: Transform3D) -> void:
-	var pose := parent_pose
-	if node is Node3D:
-		pose = parent_pose * node.transform
-	var label := String(node.name).to_lower()
-	for kind in VARIANTS:
-		for variant in VARIANTS[kind]:
-			var prefix := String(variant).to_lower()
-			if label.begins_with(prefix + " ") or label.begins_with(prefix + "_"):
-				if "summer" in label:
-					var parts: Array = []
-					_collect(node, pose, parts)
-					var mesh := _normalize(parts, 1.25 if kind in ["bush","heather"] else 7.0)
-					if mesh != null:
-						var list: Array = meshes.get(kind, [])
-						list.append(mesh)
-						meshes[kind] = list
-					return
-	for child in node.get_children():
-		_scan(child, pose)
+	if mesh != null:
+		list.append(mesh)
 
 func _collect(node: Node, pose: Transform3D, parts: Array) -> void:
 	if node is MeshInstance3D and node.mesh != null:
