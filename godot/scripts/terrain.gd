@@ -1017,6 +1017,25 @@ func _scatter(chunk: Node3D, origin: Vector2, coord: Vector2i, ramp: Ramp) -> vo
 	for species in bushes:
 		_add_pilot_plants(chunk, species, bushes[species], pilot)
 	if pilot:
+		# Separate visual RNG: never change existing obstacle or tree placement.
+		var detail_rng := RandomNumberGenerator.new()
+		detail_rng.seed = hash(coord) + 17421
+		for i in range(3800):
+			if i % 64 == 0 and _budget_used():
+				await _resume_build
+			var local := Vector2(detail_rng.randf_range(0.,63.),detail_rng.randf_range(0.,63.))
+			var world := origin + local
+			if surface_at(world.x,world.y) != SURFACE_GRASS or _reserved(world.x,world.y,1.) or _clear_for_jump(world,ramp) or water_distance(world)<1.2 or inland(world)<20.:
+				continue
+			var patch := _color_noise.get_noise_2d(world.x*2.5,world.y*2.5)
+			if patch < -.15:
+				continue
+			var pos := Vector3(local.x,height_at(world.x,world.y)+.015,local.y)
+			var size := detail_rng.randf_range(.65,1.3)
+			var yaw := Basis(Vector3.UP,detail_rng.randf_range(0.,TAU))
+			grass.append(Transform3D(yaw.scaled(Vector3.ONE*size),pos))
+			if i % 19 == 0 and patch > .15:
+				flowers.append(Transform3D(yaw,pos))
 		flowers = flowers.filter(func(t: Transform3D): return _color_noise.get_noise_2d(origin.x+t.origin.x,origin.y+t.origin.z) > .05)
 	_add_instances(chunk, _plants["flowers"], flowers, false)
 	_add_instances(chunk, _pilot_rock if pilot else _rock, rocks)
