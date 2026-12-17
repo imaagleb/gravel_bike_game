@@ -48,7 +48,7 @@ EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]{2,}$")
 _last_action: dict[str, float] = {}
 
 # Файлы, которые сайт отдаёт как статику (только их, ничего лишнего).
-ALLOWED_STATIC = {"styles.css", "script.js", "assets/logo.png"}
+ALLOWED_STATIC = {"index.html","ru.html","game.html","world.html","hardware.html","journal.html","support.html","download.html","styles.css","script.js","auth.js","assets/logo.png","assets/logo.svg","assets/ride0.png","assets/ride1.png","assets/world0.png","assets/world1.png"}
 
 
 # --- Статика и главная страница ------------------------------------------------
@@ -261,6 +261,6 @@ def download():
 
 if __name__ == "__main__":
     db.init_db()
-    log.info("Cycle App site: http://127.0.0.1:5000")
+    log.info("Graveloop site: http://127.0.0.1:5000")
     app.run(host="127.0.0.1", port=5000, debug=True)
 

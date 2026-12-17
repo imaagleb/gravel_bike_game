@@ -1,0 +1,48 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="Graveloop — indoor cycling game"><title>Hardware | graveloop.</title><link rel="icon" href="assets/logo.svg" type="image/svg+xml"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet"><link rel="stylesheet" href="styles.css"></head><body class="inner"><a class="skip" href="#main">Skip to content</a><header class="nav"><a class="brand" href="index.html"><img src="assets/logo.svg" alt="" width="42" height="42">graveloop.</a><button class="nav-toggle" aria-expanded="false" aria-controls="navigation">Menu</button><nav id="navigation" class="nav-links" aria-label="Main navigation"><a class="nav-item" href="game.html"><span class="nav-num">01 /</span><span>GAME</span></a><a class="nav-item" href="world.html"><span class="nav-num">02 /</span><span>WORLD</span></a><a class="nav-item" href="hardware.html" aria-current="page"><span class="nav-num">03 /</span><span>HARDWARE</span></a><a class="nav-item" href="journal.html"><span class="nav-num">04 /</span><span>JOURNAL</span></a><a class="nav-item" href="support.html"><span class="nav-num">05 /</span><span>SUPPORT</span></a><a class="language" href="ru.html" lang="ru">RU</a><a href="download.html" class="nav-download">DOWNLOAD <span aria-hidden="true">↓</span></a><span id="navAccount" class="nav-account"></span></nav></header><main id="main"><section class="intro"><p class="eyebrow">03 / HARDWARE</p><h1>YOUR BIKE.<br>YOUR SETUP.</h1><p class="lead">Tested with Magene T110. A trainer is optional.</p></section><section class="content"><h2>Compatible setup</h2><dl><dt>Smart trainer</dt><dd>Magene T110 / Bluetooth FTMS</dd><dt>Cadence</dt><dd>Optional BLE cadence sensor</dd><dt>Steering</dt><dd>Keyboard, Xbox controller or ESP32-S3 + MPU6050 Gravel Bar</dd><dt>PC</dt><dd>Windows 10/11, 64-bit. Bluetooth for wireless hardware.</dd></dl><a class="btn " href="support.html">Setup instructions</a></section></main><footer><span>graveloop. / Independent cycling game</span><a href="https://github.com/imaagleb/graveloop">GitHub ↗</a></footer><div class="modal-overlay hidden" id="authModal" aria-hidden="true">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="authTitle">
+    <button class="modal-close" id="authClose" type="button" aria-label="Закрыть">×</button>
+
+    <div class="auth-tabs" role="tablist">
+      <button class="auth-tab active" data-tab="login" type="button">Вход</button>
+      <button class="auth-tab" data-tab="register" type="button">Регистрация</button>
+    </div>
+
+    <div class="auth-panel" id="panel-login">
+      <h3 id="authTitle">Вход</h3>
+      <form id="loginForm" novalidate>
+        <label>Имя пользователя или почта
+          <input type="text" name="email" required autocomplete="username" placeholder="Username / email">
+        </label>
+        <label>Пароль
+          <input type="password" name="password" required autocomplete="current-password" placeholder="••••••••">
+        </label>
+        <p class="auth-error hidden" id="loginError"></p>
+        <p class="auth-ok hidden" id="loginOk"></p>
+        <button class="btn btn-primary btn-block" type="submit">Войти</button>
+      </form>
+    </div>
+
+    <div class="auth-panel hidden" id="panel-register">
+      <h3>Регистрация</h3>
+      <form id="registerForm" novalidate><label>Имя пользователя<input name="username" required minlength="3" maxlength="20" autocomplete="username" pattern="[A-Za-z0-9_]{3,20}"></label>
+        <label>Почта
+          <input type="email" name="email" required autocomplete="email" placeholder="you@example.com">
+        </label>
+        <label>Пароль (от 8 символов)
+          <input type="password" name="password" required minlength="8" autocomplete="new-password" placeholder="••••••••">
+        </label>
+        <label>Пароль ещё раз
+          <input type="password" name="password2" required minlength="8" autocomplete="new-password" placeholder="••••••••">
+        </label>
+        <p class="auth-error hidden" id="registerError"></p>
+        <p class="auth-ok hidden" id="registerOk"></p>
+        <button class="btn btn-primary btn-block" type="submit">Зарегистрироваться</button>
+      </form>
+    </div>
+
+    <p class="modal-foot">
+      После регистрации на почту придёт письмо со ссылкой подтверждения.
+      Ссылка действует 24 часа.
+    </p>
+  </div>
+</div><script src="script.js"></script><script src="auth.js"></script></body></html>

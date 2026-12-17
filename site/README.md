@@ -1,4 +1,4 @@
-# 🌐 Сайт Cycle App (регистрация → верификация → скачивание)
+# 🌐 Сайт Graveloop (регистрация → верификация → скачивание)
 
 Статическая визитка превращена в маленькое Flask-приложение: посетитель
 регистрируется по почте, получает письмо со ссылкой подтверждения и только
@@ -34,7 +34,7 @@ SMTP_HOST=smtp.yandex.ru      # или smtp.gmail.com
 SMTP_PORT=587
 SMTP_USER=you@yandex.ru
 SMTP_PASSWORD=пароль_приложения
-SMTP_FROM=Cycle App <you@yandex.ru>
+SMTP_FROM=Graveloop <you@yandex.ru>
 ```
 
 Пока `SMTP_HOST` пустой, работает **dev-режим**: письмо не отправляется,
@@ -73,3 +73,6 @@ python test_flow.py
 
 Скрипт проверяет: регистрацию, выдачу dev-ссылки, подтверждение почты,
 вход, запрет скачивания до подтверждения и успешное скачивание файла.
+
+## Technical Cycling
+The multi-page frontend from feature is integrated with Flask. Run through Flask, not file://. Installer files are never served as static assets. Account forms currently use Russian labels. Configure SMTP and HTTPS before public deployment.
