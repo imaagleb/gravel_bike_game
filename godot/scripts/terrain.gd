@@ -140,7 +140,7 @@ func _ready() -> void:
 
 signal _resume_build
 
-const BUILD_BUDGET_US := 3500
+const BUILD_BUDGET_US := 2200
 var _deadline := 0
 var _building := false
 var _unfinished: Node3D
@@ -1020,7 +1020,7 @@ func _scatter(chunk: Node3D, origin: Vector2, coord: Vector2i, ramp: Ramp) -> vo
 		# Separate visual RNG: never change existing obstacle or tree placement.
 		var detail_rng := RandomNumberGenerator.new()
 		detail_rng.seed = hash(coord) + 17421
-		for i in range(12000 if not _pilot_assets.meshes.get("grass", []).is_empty() else 3800):
+		for i in range(4200 if not _pilot_assets.meshes.get("grass", []).is_empty() else 2600):
 			if i % 64 == 0 and _budget_used():
 				await _resume_build
 			var local := Vector2(detail_rng.randf_range(0.,63.),detail_rng.randf_range(0.,63.))
@@ -1052,7 +1052,7 @@ func _scatter(chunk: Node3D, origin: Vector2, coord: Vector2i, ramp: Ramp) -> vo
 	_add_instances(chunk, _plants["reeds"], reeds, false)
 
 
-func _add_instances(chunk: Node3D, mesh: Mesh, transforms: Array, cast_shadow: bool = true) -> void:
+func _add_instances(chunk: Node3D, mesh: Mesh, transforms: Array, cast_shadow: bool = true, detail_range: float = 0.) -> void:
 	if transforms.is_empty():
 		return
 	var instances := MultiMesh.new()
@@ -1063,6 +1063,10 @@ func _add_instances(chunk: Node3D, mesh: Mesh, transforms: Array, cast_shadow: b
 		instances.set_instance_transform(i, transforms[i])
 	var visual := MultiMeshInstance3D.new()
 	visual.multimesh = instances
+	if detail_range > 0.:
+		visual.visibility_range_end = detail_range
+		visual.visibility_range_end_margin = 12.
+		visual.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 	if not cast_shadow:
 		visual.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	chunk.add_child(visual)
@@ -1369,9 +1373,16 @@ func _add_pilot_plants(chunk: Node3D, species: String, poses: Array, pilot: bool
 	for mesh in variants:
 		groups.append([])
 	for i in poses.size():
-		groups[i % variants.size()].append(poses[i])
+		var pose: Transform3D = poses[i]
+		var seed_value := hash(pose.origin + chunk.position)
+		var variant := posmod(seed_value, variants.size())
+		if species in ["fir","spruce"]:
+			var width := lerpf(.78,1.24,float(posmod(int(seed_value / 17),101))/100.)
+			var height := lerpf(.85,1.18,float(posmod(int(seed_value / 103),101))/100.)
+			pose.basis = pose.basis * Basis.from_scale(Vector3(width,height,width))
+		groups[variant].append(pose)
 	for i in variants.size():
-		_add_instances(chunk,variants[i],groups[i],cast_shadow)
+		_add_instances(chunk,variants[i],groups[i],cast_shadow, 85. if species in ["grass","flowers"] else 0.)
 
 func _build_pilot_rock() -> ArrayMesh:
 	var source := SphereMesh.new()

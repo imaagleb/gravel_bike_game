@@ -11,8 +11,11 @@ func prepare() -> void:
 	for i in range(1,6):
 		_load_variant(pine,"Pine_%d" % i,7.)
 		_load_variant(broad,"CommonTree_%d" % i,7.)
+	# Optional additional conifers from the same local asset library.
+	for name in ["Pine_6","Pine_7","Pine_8","Spruce_1","Spruce_2","Fir_1","Fir_2"]:
+		_load_variant(pine,name,7.)
 	for kind in ["fir","spruce"]:
-		meshes[kind] = pine
+		meshes[kind] = pine.duplicate()
 	for kind in ["oak","birch","maple"]:
 		meshes[kind] = broad
 	for kind in ["bush","heather"]:
