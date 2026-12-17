@@ -55,16 +55,33 @@ func build(kind: String) -> ArrayMesh:
 				_face(p+Vector3.RIGHT*w,p-Vector3.RIGHT*w,tip,tint)
 				_face(p-Vector3.BACK*w,p+Vector3.BACK*w,tip,tint.darkened(.16))
 				_face(p+Vector3.BACK*w,p-Vector3.BACK*w,tip,tint.darkened(.16))
-		"reeds":
-			for i in 6:
-				var root := Vector3(_rng.randf_range(-.45,.45),0,_rng.randf_range(-.45,.45))
-				var height := _rng.randf_range(.76,1.55)
-				_bole(root,height,.018,"758432")
-				_form(root+Vector3.UP*(height-.15),Vector3(.048,.25,.048),[0,.12,.87,1],[.5,1.,1.,.35],Color("834422"),5)
-				var tip := root + Vector3(.3,height*.65,.12)
-				var edge := Vector3(0,0,.065)
-				_face(root-edge,root+edge,tip,Color("98ae46"))
-				_face(root+edge,root-edge,tip,Color("728c31"))
+		"reeds", "sedge", "rushes":
+			var tall := kind != "sedge"
+			for i in 12:
+				var root := Vector3(_rng.randf_range(-.42,.42),0,_rng.randf_range(-.42,.42))
+				var h := _rng.randf_range(.65,1.65) if tall else _rng.randf_range(.22,.65)
+				var angle := _rng.randf_range(0.,TAU)
+				var dir := Vector3(cos(angle),0,sin(angle))
+				var edge := dir.cross(Vector3.UP)
+				var tint := Color("#6f913b").lerp(Color("#b0b65a"),_rng.randf())
+				var prev := root
+				var prev_w := .022
+				for j in range(1,8):
+					var t := float(j)/7.
+					var p := root+Vector3.UP*h*(t-.28*t*t*t)+dir*h*.48*t*t
+					var width := .045*sin(PI*t)+.004
+					_face(prev-edge*prev_w,prev+edge*prev_w,p+edge*width,tint)
+					_face(prev-edge*prev_w,p+edge*width,p-edge*width,tint)
+					_face(p+edge*width,prev+edge*prev_w,prev-edge*prev_w,tint.darkened(.12))
+					_face(p-edge*width,p+edge*width,prev-edge*prev_w,tint.darkened(.12))
+					prev = p
+					prev_w = width
+				if tall and i % 3 == 0:
+					_bole(root,h,.012,"78854a")
+					if kind == "rushes":
+						_form(root+Vector3.UP*(h-.08),Vector3(.032,.19,.032),[0,.12,.8,1],[.4,1.,.9,.1],Color("#80502e"),12)
+					else:
+						_form(root+Vector3.UP*(h-.06),Vector3(.055,.24,.055),[0,.3,.7,1],[.15,1.,.6,0],Color("#b4a16b"),9)
 		"flowers":
 			for i in 5:
 				var p := Vector3(_rng.randf_range(-.34, .34), -.055, _rng.randf_range(-.34, .34))

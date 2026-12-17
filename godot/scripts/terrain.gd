@@ -98,7 +98,7 @@ func _ready() -> void:
 	_terrain_material.shader = preload("res://scripts/meadow.gdshader")
 	_terrain_material.set_shader_parameter("road_edge",LANE_EDGE)
 	var woodland := Woodland.new()
-	for kind in BIG_TREES + BUSHES + ["flowers","wheat","crop","cactus","reeds"]:
+	for kind in BIG_TREES + BUSHES + ["flowers","wheat","crop","cactus","reeds","sedge","rushes"]:
 		if not _plants.has(kind):
 			_plants[kind] = woodland.build(kind)
 
@@ -892,6 +892,8 @@ func _scatter(chunk: Node3D, origin: Vector2, coord: Vector2i, ramp: Ramp) -> vo
 	var flowers: Array[Transform3D] = []
 	var grass: Array[Transform3D] = []
 	var reeds: Array[Transform3D] = []
+	var sedges: Array[Transform3D] = []
+	var rushes: Array[Transform3D] = []
 
 	# Jittered grid of many different tree species; kept clear of the spawn and
 	# thinned right next to the path so the trail stays ridable.
@@ -980,9 +982,16 @@ func _scatter(chunk: Node3D, origin: Vector2, coord: Vector2i, ramp: Ramp) -> vo
 		var world := origin + local
 		if i % 2 == 0:
 			var bank := water_distance(world)
-			if bank > -.5 and bank < 2.2 and bridge_offset(world).x > 5. and inland(world) > 40. and _color_noise.get_noise_2d(world.x,world.y) > -.1:
+			if bank > -.65 and bank < 3.4 and bridge_offset(world).x > 5. and inland(world) > 40. and _color_noise.get_noise_2d(world.x*1.7+240.,world.y*1.7) > .12:
 				var root := Vector3(local.x,height_at(world.x,world.y)-.09,local.y)
-				reeds.append(Transform3D(Basis(Vector3.UP,i*2.4),root))
+				var scale := .65 + .65 * _grass_sample(world)
+				var pose := Transform3D(Basis(Vector3.UP,i*2.4).scaled(Vector3.ONE*scale),root)
+				if bank > 1.5:
+					sedges.append(pose)
+				elif i % 10 == 0:
+					rushes.append(pose)
+				else:
+					reeds.append(pose)
 		var sand := sand_weight(world)
 		if sand > 0. and rng.randf() < sand:
 			continue
@@ -1054,8 +1063,8 @@ func _scatter(chunk: Node3D, origin: Vector2, coord: Vector2i, ramp: Ramp) -> vo
 			var yaw := Basis(Vector3.UP,bank_rng.randf_range(0.,TAU))
 			if bank_rng.randf() < .45:
 				rocks.append(Transform3D(yaw.scaled(Vector3.ONE*bank_rng.randf_range(.18,.48)),pos))
-			elif bank < 2.5:
-				reeds.append(Transform3D(yaw.scaled(Vector3.ONE*bank_rng.randf_range(.65,1.15)),pos))
+			elif bank < 2.5 and _color_noise.get_noise_2d(world.x*1.7+240.,world.y*1.7) > .12:
+				sedges.append(Transform3D(yaw.scaled(Vector3.ONE*bank_rng.randf_range(.65,1.15)),pos))
 	_add_instances(chunk, _pilot_rock, rocks)
 	_add_instances(chunk, _sandstone, sandstone)
 	_add_instances(chunk, _plants["cactus"], cacti)
@@ -1067,7 +1076,9 @@ func _scatter(chunk: Node3D, origin: Vector2, coord: Vector2i, ramp: Ramp) -> vo
 		_add_meadow_carpet(chunk,grass)
 	else:
 		_add_instances(chunk, _pilot_grass if pilot else _grass_mesh, grass, false)
-	_add_instances(chunk, _plants["reeds"], reeds, false)
+	_add_instances(chunk, _plants["reeds"], reeds, false, 110.)
+	_add_instances(chunk, _plants["sedge"], sedges, false, 85.)
+	_add_instances(chunk, _plants["rushes"], rushes, false, 110.)
 
 
 func _add_instances(chunk: Node3D, mesh: Mesh, transforms: Array, cast_shadow: bool = true, detail_range: float = 0., near_range: float = 0.) -> void:
