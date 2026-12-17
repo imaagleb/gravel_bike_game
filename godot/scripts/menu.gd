@@ -50,11 +50,14 @@ func _ready() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	add_child(preview)
 	var display := SystemFont.new()
+	display.multichannel_signed_distance_field = true
+	(mono as SystemFont).multichannel_signed_distance_field = true
 	display.font_names = PackedStringArray(["Space Grotesk", "Segoe UI", "Arial"])
 	bold.base_font = display
 	(mono as SystemFont).font_names = PackedStringArray(["IBM Plex Mono", "Consolas", "DejaVu Sans Mono"])
 	bold.variation_embolden = .75
 	add_child(ui)
+	ui.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ui.draw.connect(_art)
 	_panel(header, Vector2(1280, 88))
 	header.mouse_filter = Control.MOUSE_FILTER_IGNORE
