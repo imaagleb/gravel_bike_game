@@ -20,7 +20,7 @@ const BEACH_MARGIN := 2.5
 const PROFILE_HALF_LENGTH := 96.0
 const HILL_AMPLITUDE := 14.0
 const Woodland := preload("res://scripts/woodland.gd")
-const BIG_TREES := ["fir", "spruce", "fir", "oak", "birch", "birch", "oak", "spruce", "maple"]
+const BIG_TREES := ["fir", "spruce", "fir", "oak", "oak", "spruce", "maple"]
 const BUSHES := ["bush", "heather"]
 
 const GRASS_PER_CHUNK := 3000          # grass tufts scattered across every chunk
@@ -1463,17 +1463,35 @@ func _add_meadow_carpet(chunk: Node3D, poses: Array) -> void:
 		st.begin(Mesh.PRIMITIVE_TRIANGLES)
 		var rng := RandomNumberGenerator.new()
 		rng.seed = 71023
-		for i in range(13):
+		# Segmented tapered blade strip, adapted from Francisco Cidade's
+		# Toon Grass (CC0). Bake curvature and scatter into a shared tuft mesh.
+		for i in range(19):
 			var a := rng.randf_range(0.,TAU)
-			var root := Vector3(rng.randf_range(-.34,.34),0.,rng.randf_range(-.34,.34))
+			var root := Vector3(rng.randf_range(-.36,.36),0.,rng.randf_range(-.36,.36))
 			var axis := Vector3(cos(a),0.,sin(a))
-			var lean := Vector3(-axis.z,0.,axis.x)*rng.randf_range(.04,.13)
-			var h := rng.randf_range(.09,.24)
-			var w := rng.randf_range(.018,.038)
-			var c := Color("#487d35").lerp(Color("#83aa48"),rng.randf())
-			var points := [root-axis*w,root+axis*w,root+Vector3.UP*h*.55+lean*.35-axis*w*.6,root+Vector3.UP*h*.55+lean*.35+axis*w*.6,root+Vector3.UP*h+lean]
-			for j in [0,1,2,2,1,3,2,3,4]:
-				st.set_color(c.darkened(.25) if j < 2 else c)
+			var lean := Vector3(-axis.z,0.,axis.x)*rng.randf_range(.045,.16)
+			var h := rng.randf_range(.11,.29)
+			var w := rng.randf_range(.009,.018)
+			var points: Array[Vector3] = []
+			var heights: Array[float] = []
+			for j in range(5):
+				var t := float(j)/5.
+				var width := w*pow(1.-t,.65)
+				var center := root+Vector3.UP*h*t+lean*t*t
+				points.append(center-axis*width)
+				points.append(center+axis*width)
+				heights.append(t)
+				heights.append(t)
+			points.append(root+Vector3.UP*h+lean)
+			heights.append(1.)
+			var indices: Array[int] = []
+			for j in range(4):
+				var k := j*2
+				indices.append_array([k,k+2,k+1,k+1,k+2,k+3])
+			indices.append_array([8,10,9])
+			var shade := rng.randf_range(.8,1.)
+			for j in indices:
+				st.set_uv(Vector2(shade,heights[j]))
 				st.set_normal(Vector3.UP)
 				st.add_vertex(points[j])
 		_meadow_carpet = st.commit()

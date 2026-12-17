@@ -19,10 +19,7 @@ func prepare() -> void:
 		meshes[kind] = pine.duplicate()
 	for kind in ["oak","maple"]:
 		meshes[kind] = broad
-	var birches: Array = []
-	for i in range(4):
-		birches.append(_birch(i))
-	meshes["birch"] = birches
+	meshes["birch"] = broad
 	for kind in ["bush","heather"]:
 		var shrubs: Array = []
 		_load_variant(shrubs,"Bush_Common",1.25)
@@ -33,11 +30,11 @@ func prepare() -> void:
 		_load_variant(grass,name,.28 if "Short" in name else .42)
 	meshes["grass"] = grass
 	var flowers: Array = []
-	for name in ["Flower_3_Group","Flower_4_Group","Clover_1","Clover_2","Fern_1"]:
+	for name in ["Flower_3_Group","Flower_4_Group","Clover_1","Clover_2"]:
 		_load_variant(flowers,name,.35)
 	meshes["flowers"] = flowers
 	var undergrowth: Array = []
-	for name in ["Fern_1","Clover_1","Clover_2","Grass_Common_Tall","Grass_Wispy_Tall","Bush_Common_Flowers"]:
+	for name in ["Clover_1","Clover_2","Grass_Common_Tall","Grass_Wispy_Tall","Bush_Common_Flowers"]:
 		_load_variant(undergrowth,name,.65 if name == "Fern_1" else .42)
 	meshes["undergrowth"] = undergrowth
 	if pine.is_empty() or grass.is_empty():

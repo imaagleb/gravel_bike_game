@@ -97,7 +97,7 @@ void fragment() {
 	float micro = noise2(world.xz*19.);
 	field = mix(field,field*mix(vec3(.64,.75,.59),vec3(1.16,1.09,.83),patch)*(.88+.24*micro),pilot);
 	float meadow_mask = pilot * smoothstep(1.2,3.,UV2.y)*smoothstep(20.,35.,UV2.x)*(1.-sand)*(1.-farmland);
-	field = mix(field, mix(vec3(.24,.40,.12),vec3(.43,.57,.22),patch)*(.82+.26*micro),meadow_mask*.8);
+	field = mix(field, mix(vec3(.055,.20,.018),vec3(.16,.34,.035),patch)*(.82+.26*micro),meadow_mask*.8);
 	trail = mix(trail,trail*(.76+.30*patch+.20*micro)*(1.-stone*fade*.23),pilot);
 	float edge = path + .011 * (hash(floor(world.xz * 3.)) - .5) + pilot*.045*(noise2(world.xz*1.8)-.5);
 	ALBEDO = mix(trail * vec3(.87,.81,.82), field * vec3(.77,.78,.88), max(smoothstep(.117,.143,edge), 1.-smoothstep(8.,11.,UV2.x)));
