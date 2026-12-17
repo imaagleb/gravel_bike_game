@@ -1075,14 +1075,15 @@ func _scatter(chunk: Node3D, origin: Vector2, coord: Vector2i, ramp: Ramp) -> vo
 		var pos := Vector3(local.x,ground,local.y)
 		var yaw := Basis(Vector3.UP,bank_rng.randf_range(0.,TAU))
 		var patch := _color_noise.get_noise_2d(world.x*2.,world.y*2.)
-		if patch > -.15 and bank_rng.randf() < .38:
+		if patch > -.15 and bank_rng.randf() < (.16 if depth > .25 else .38):
 			var radius := bank_rng.randf_range(.15,.85)
 			bankstones.append(Transform3D(yaw.scaled_local(Vector3(radius,radius*.65,radius*1.25)),pos))
-		elif depth > .12 and depth < 1.5 and bank < -.3:
-			if patch > .05 and i % 3 == 0:
+		elif depth > .12 and depth < 2.4 and bank < -.3:
+			if depth < 1.1 and patch > .05 and i % 3 == 0:
 				lilies.append(Transform3D(yaw.scaled(Vector3.ONE*bank_rng.randf_range(.65,1.3)),Vector3(local.x,level+.035,local.y)))
-			elif patch > -.1:
-				aquatic.append(Transform3D(yaw.scaled(Vector3.ONE*minf(depth*.7,.8)),pos))
+			elif patch > -.25:
+				var plant_scale := minf(depth*.65,1.15)
+				aquatic.append(Transform3D(yaw.scaled_local(Vector3(1.2,1.,1.2)*plant_scale),pos))
 		elif depth < .25 and bank < 3.5 and patch > -.05:
 			var pose := Transform3D(yaw.scaled(Vector3.ONE*bank_rng.randf_range(.65,1.25)),pos)
 			if bank > 1.2:
@@ -1209,11 +1210,17 @@ func _add_water(chunk: Node3D, arrays: Array) -> void:
 		chunk.add_child(water)
 
 
-func _block(parent: Node3D, pos: Vector3, size: Vector3, tint: String, solid := false) -> void:
+func _block(parent: Node3D, pos: Vector3, size: Vector3, tint: String, solid := false, wood_axis := -1) -> void:
 	var part := MeshInstance3D.new()
 	var box := BoxMesh.new()
 	box.size = size
 	box.material = _prop_material(Color(tint))
+	if wood_axis >= 0:
+		var wood := ShaderMaterial.new()
+		wood.shader = preload("res://scripts/bridge_wood.gdshader")
+		wood.set_shader_parameter("wood_color",Color(tint))
+		wood.set_shader_parameter("grain_axis",wood_axis)
+		box.material = wood
 	part.mesh = box
 	part.position = pos
 	parent.add_child(part)
@@ -1232,15 +1239,15 @@ func _build_landmarks() -> void:
 		var bridge := Node3D.new()
 		bridge.position = Vector3(point.x,_deck_height(point),point.y)
 		add_child(bridge)
-		_block(bridge,Vector3(0,-.17,0),Vector3(6,.3,28),"694633")
+		_block(bridge,Vector3(0,-.17,0),Vector3(6,.3,28),"694633",false,2)
 		for plank in 40:
 			_block(bridge,Vector3(0,-.04,plank*.7-13.65),Vector3(6,.08,.69),
-				"c59562" if plank%3 else "b78655")
+				"c59562" if plank%3 else "b78655",false,0)
 		for side: int in [-1,1]:
 			for z in range(-12,13,4):
 				_block(bridge,Vector3(side*2.85,-1,z),Vector3(.26,4.4,.26),"694633")
-			_block(bridge,Vector3(side*2.85,1,0),Vector3(.19,.18,27),"93613c",true)
-			_block(bridge,Vector3(side*2.85,.48,0),Vector3(.12,.12,27),"825535")
+			_block(bridge,Vector3(side*2.85,1,0),Vector3(.19,.18,27),"93613c",true,2)
+			_block(bridge,Vector3(side*2.85,.48,0),Vector3(.12,.12,27),"825535",false,2)
 	_build_village(0.)
 	_build_village(WEST)
 
