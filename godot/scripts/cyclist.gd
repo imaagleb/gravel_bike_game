@@ -17,6 +17,19 @@ var wheels: Array[Node3D] = []
 var bones := {}
 var transforms := {}
 var materials := {}
+var cockpit := false
+var alpine_style := false
+var winter_style := false
+const ALPINE_PALETTE := {"172138":"222a36","101522":"20242a","edf6ed":"e8edf2","009c92":"487fff","006371":"284d91","d3ff52":"a4c6ff","c9825f":"d5a080","84919e":"a2adb8","183959":"243e60","b68552":"b99a72"}
+var frame_root := Node3D.new()
+var steering_root := Node3D.new()
+const STEER_PIVOT := Vector3(0, .924, .44)
+var whip_basis := Basis.IDENTITY
+var no_hand_amount := 0.0
+var foot_style := ""
+var foot_amount := 0.0
+var foot_side := 1.0
+var crank_offset := 0.0
 
 
 func _ready() -> void:
@@ -32,9 +45,11 @@ func _ready() -> void:
 func _part(parent: Node3D, mesh: Mesh, color: String, pos: Vector3) -> MeshInstance3D:
 	if not materials.has(color):
 		var mat := StandardMaterial3D.new()
-		mat.albedo_color = Color(color)
+		mat.albedo_color = Color(ALPINE_PALETTE.get(color,color) if alpine_style else color)
 		mat.roughness = .32 if color in [ALLOY, ICE, JADE] else .72
 		mat.metallic = .65 if color == ALLOY else 0.0
+		if alpine_style:
+			mat.roughness = .42 if color == ALLOY else .78
 		materials[color] = mat
 	var node := MeshInstance3D.new()
 	node.mesh = mesh
@@ -46,8 +61,8 @@ func _part(parent: Node3D, mesh: Mesh, color: String, pos: Vector3) -> MeshInsta
 
 func _oval(parent: Node3D, pos: Vector3, radii: Vector3, color: String) -> Node3D:
 	var mesh := SphereMesh.new()
-	mesh.radial_segments = 16
-	mesh.rings = 8
+	mesh.radial_segments = 10 if alpine_style else 16
+	mesh.rings = 6 if alpine_style else 8
 	var node := _part(parent, mesh, color, pos)
 	node.scale = radii * 2.0
 	return node
@@ -62,7 +77,7 @@ func _axis(direction: Vector3) -> Basis:
 
 func _tube(parent: Node3D, a: Vector3, b: Vector3, r: float, color: String, end := -1.0) -> Node3D:
 	var mesh := CylinderMesh.new()
-	mesh.radial_segments = 12
+	mesh.radial_segments = 8 if alpine_style else 12
 	mesh.height = a.distance_to(b)
 	mesh.bottom_radius = r
 	mesh.top_radius = r if end < 0 else end
@@ -78,7 +93,7 @@ func _band(parent: Node3D, a: float, b: float, r: float, end: float, color: Stri
 
 func _wheel(z: float) -> void:
 	var hub := Node3D.new()
-	add_child(hub)
+	frame_root.add_child(hub)
 	hub.position = Vector3(0, .34, z)
 	wheels.append(hub)
 	for i in 3:
@@ -87,7 +102,10 @@ func _wheel(z: float) -> void:
 		ring.inner_radius = [.295, .297, .279][i]
 		ring.rings = 48
 		ring.ring_segments = 8
-		_part(hub, ring, [RUBBER, "b68552", INK][i], Vector3.ZERO).rotation.z = PI / 2
+		var tyre := _part(hub, ring, [RUBBER, "b68552", INK][i], Vector3.ZERO)
+		tyre.rotation.z = PI / 2
+		if winter_style and i == 0:
+			tyre.scale.y = 1.65
 	_tube(hub, Vector3.LEFT * .06, Vector3.RIGHT * .06, .024, ALLOY)
 	for i in 16:
 		var tip := Vector3.UP.rotated(Vector3.RIGHT, TAU * i / 16) * .289
@@ -95,31 +113,39 @@ func _wheel(z: float) -> void:
 
 
 func _frame() -> void:
+	add_child(frame_root)
+	frame_root.add_child(steering_root)
 	_wheel(-.44)
 	_wheel(.64)
+	wheels[1].reparent(steering_root, false)
 	var seat := Vector3(0, .79, -.128)
 	var head := Vector3(0, .86, .455)
-	_tube(self, BB, seat, .021, JADE)
-	_tube(self, seat, head, .019, JADE)
-	_tube(self, BB, Vector3(0, .731, .495), .036, DARK, .028)
-	_tube(self, Vector3(0, .715, .5), Vector3(0, .924, .44), .028, JADE)
-	_tube(self, seat, Vector3(0, .979, -.18), .016, INK)
-	_oval(self, Vector3(0, .978, -.161), Vector3(.085, .026, .142), RUBBER)
-	_tube(self, Vector3(0, .924, .44), Vector3(0, .94, .535), .018, INK)
-	_tube(self, Vector3(-.21, .94, .535), Vector3(.21, .94, .535), .014, INK)
-	_tube(self, BB + Vector3.LEFT * .074, BB + Vector3.RIGHT * .074, .019, ALLOY)
-	_tube(self, BB + Vector3.LEFT * .059, BB + Vector3.LEFT * .065, .092, INK)
+	_tube(frame_root, BB, seat, .021, JADE)
+	_tube(frame_root, seat, head, .019, JADE)
+	_tube(frame_root, BB, Vector3(0, .731, .495), .036, DARK, .028)
+	_tube(frame_root, Vector3(0, .715, .5), Vector3(0, .924, .44), .028, JADE)
+	_tube(frame_root, seat, Vector3(0, .979, -.18), .016, INK)
+	_oval(frame_root, Vector3(0, .978, -.161), Vector3(.085, .026, .142), RUBBER)
+	_tube(steering_root, Vector3(0, .924, .44), Vector3(0, .94, .535), .018, INK)
+	_tube(steering_root, Vector3(-.21, .94, .535), Vector3(.21, .94, .535), .014, INK)
+	_tube(frame_root, BB + Vector3.LEFT * .074, BB + Vector3.RIGHT * .074, .019, ALLOY)
+	_tube(frame_root, BB + Vector3.LEFT * .059, BB + Vector3.LEFT * .065, .092, INK)
+	if alpine_style:
+		var bottle := _tube(frame_root,Vector3(0,.47,.12),Vector3(0,.64,.27),.036,ICE)
+		_tube(frame_root,Vector3(0,.64,.27),Vector3(0,.67,.297),.025,DARK)
+		for side in SIDES:
+			_tube(steering_root,Vector3(.21*side,.952,.59),Vector3(.21*side,.865,.64),.012,ALLOY)
 	for side in SIDES:
 		var rear := Vector3(.054 * side, .34, -.44)
-		_tube(self, rear, BB, .014, DARK)
-		_tube(self, rear, seat, .012, JADE)
-		_tube(self, Vector3(.048 * side, .34, .64), Vector3(.03 * side, .724, .5), .012, JADE, .024)
+		_tube(frame_root, rear, BB, .014, DARK)
+		_tube(frame_root, rear, seat, .012, JADE)
+		_tube(steering_root, Vector3(.048 * side, .34, .64), Vector3(.03 * side, .724, .5), .012, JADE, .024)
 		var bar := Vector3(.21 * side, .94, .535)
 		for offset in [Vector3(0, .014, .075), Vector3(0, -.065, .1), Vector3(0, -.12, .06), Vector3(0, -.12, -.036)]:
 			var next: Vector3 = Vector3(.21 * side, .94, .535) + offset
-			_tube(self, bar, next, .017, RUBBER)
+			_tube(steering_root, bar, next, .017, RUBBER)
 			bar = next
-		_tube(self, Vector3(-.062, .34 + .027 * side, -.44), Vector3(-.062, .315 + .09 * side, 0), .004, ALLOY)
+		_tube(frame_root, Vector3(-.062, .34 + .027 * side, -.44), Vector3(-.062, .315 + .09 * side, 0), .004, ALLOY)
 
 
 func _bone(key: String, parent := "") -> Node3D:
@@ -150,7 +176,7 @@ func _body() -> void:
 	var panel := _part(jersey, bib, ICE, Vector3(0, .326, -.136))
 	panel.rotation.x = -.16
 	var number := Label3D.new()
-	number.text = "27"
+	number.text = "GL" if alpine_style else "27"
 	number.font_size = 64
 	number.pixel_size = .00155
 	number.outline_size = 0
@@ -158,6 +184,11 @@ func _body() -> void:
 	number.rotation.y = PI
 	number.position.z = -.006
 	panel.add_child(number)
+	if alpine_style:
+		for side in SIDES:
+			var pocket := BoxMesh.new()
+			pocket.size = Vector3(.075,.085,.018)
+			_part(jersey,pocket,DARK,Vector3(.048*side,.19,-.12))
 	_tube(jersey, Vector3(0, .51, 0), Vector3(0, .65, -.044), .071, SKIN)
 	var head := _bone("Head", "Spine")
 	_oval(head, Vector3.ZERO, Vector3(.096, .126, .105), SKIN)
@@ -167,6 +198,9 @@ func _body() -> void:
 	_oval(head, Vector3(0, .076, -.01), Vector3(.125, .09, .159), INK)
 	for i in range(-2, 3):
 		_oval(head, Vector3(.046 * i, .117 - .01 * i * i, -.015), Vector3(.032, .06, .158 - .012 * i * i), ICE if i else LIME)
+	if alpine_style:
+		for i in [-1,0,1]:
+			_oval(head,Vector3(.052*i,.163-.012*absf(i),.015),Vector3(.014,.008,.055),INK)
 	for side in SIDES:
 		var buckle := Vector3(.098 * side, -.052, .006)
 		_tube(head, Vector3(.115 * side, .065, -.064), buckle, .008, INK)
@@ -185,7 +219,10 @@ func _limbs(side: int) -> void:
 	_oval(forearm, Vector3.ZERO, Vector3(.045, .045, .045), SKIN)
 	_band(forearm, 0, .07, .044, .049, SKIN)
 	_band(forearm, .07, .294, .049, .029, SKIN)
-	_oval(forearm, Vector3.UP * .3, Vector3(.046, .066, .051), INK)
+	_oval(forearm, Vector3.UP * .3, Vector3(.038, .052, .043), INK)
+	# Glove and thumb wrap around the existing hood contact point.
+	_oval(forearm, Vector3(-.027 * side, .306, .018), Vector3(.017, .032, .019), INK)
+	_oval(forearm, Vector3(0, .267, 0), Vector3(.031, .017, .031), DARK)
 	var thigh := _bone("Thigh" + s, "Hips")
 	_band(thigh, 0, .255, .09, .081, INK, 1.15)
 	_band(thigh, .255, .277, .081, .079, JADE, 1.15)
@@ -219,8 +256,11 @@ func _place(key: String, origin: Vector3, basis := Basis.IDENTITY) -> void:
 
 
 func _joint(a: Vector3, b: Vector3, pole: Vector3, upper: float, lower: float) -> Vector3:
-	var d := a.distance_to(b)
-	var axis := (b - a) / d
+	var distance := a.distance_to(b)
+	if distance < .0001:
+		return a + pole.normalized() * upper
+	var axis := (b - a) / distance
+	var d := clampf(distance, absf(upper - lower) + .0001, upper + lower - .0001)
 	var along := (upper * upper - lower * lower + d * d) / (2 * d)
 	return a + axis * along + pole.slide(axis).normalized() * sqrt(maxf(0, upper * upper - along * along))
 
@@ -238,18 +278,39 @@ func pose(angle: float, shift := 0., support := 0., sole := Transform3D.IDENTITY
 	for side in SIDES:
 		var s := str(side)
 		var shoulder := hips + spine * Vector3(.162 * side, .498, 0)
-		var grip := Vector3(.21 * side, .962, .596)
-		var elbow := _joint(shoulder, grip, Vector3(.32 * side, 0, -1), .32, .30)
+		var grip := frame_root.transform * (steering_root.transform * Vector3(.21 * side, .962, .596))
+		if no_hand_amount > 0.0:
+			# Open both arms sideways and slightly forward, within anatomical reach.
+			var released := shoulder + Vector3(.49 * side, -.12, .23)
+			grip = grip.lerp(released, no_hand_amount)
+		var pole := Vector3(.32 * side, 0, -1).lerp(Vector3(0, -1, .2), no_hand_amount)
+		var elbow := _joint(shoulder, grip, pole, .32, .30)
 		_place("Arm" + s, shoulder, _axis(elbow - shoulder))
 		_place("Forearm" + s, elbow, _axis(grip - elbow))
-		var phase := angle + (PI if side < 0 else 0.0)
+		var base_phase := angle + (PI if side < 0 else 0.0)
+		var phase := base_phase + crank_offset
 		var axle := BB + Vector3(.072 * side, 0, 0)
 		var crank := Basis(Vector3.RIGHT, phase)
 		var pedal := axle + crank.y * .175
-		_place("Crank" + s, axle, crank)
-		_place("Pedal" + s, pedal)
+		_place("Crank" + s, frame_root.transform * axle, whip_basis * crank)
+		_place("Pedal" + s, frame_root.transform * pedal, whip_basis)
 		var shoe := Basis(Vector3.RIGHT, .12 - .12 * cos(phase))
-		var ankle := pedal + Vector3(.045 * side, 0, 0) - shoe * Vector3(0, -.111, .093)
+		var ankle := frame_root.transform * (pedal + Vector3(.045 * side, 0, 0) - shoe * Vector3(0, -.111, .093))
+		shoe = whip_basis * shoe
+		if foot_amount > 0.:
+			var target := ankle
+			if foot_style == "No Foot":
+				target = Vector3(.43 * side, .57, .10)
+			elif foot_style == "Can Can" and side == -foot_side:
+				target = Vector3(.34 * foot_side, .98, .30)
+			elif foot_style == "Crankflip":
+				var rest_crank := Basis(Vector3.RIGHT, base_phase)
+				var rest_shoe := Basis(Vector3.RIGHT, .12 - .12 * cos(base_phase))
+				var rest_ankle := axle + rest_crank.y * .175 + Vector3(.045 * side, 0, 0) - rest_shoe * Vector3(0, -.111, .093)
+				target = rest_ankle + Vector3(.13 * side, .19, 0)
+				ankle = rest_ankle
+				shoe = rest_shoe
+			ankle = ankle.lerp(target, foot_amount)
 		if side == 1 and support > 0.:
 			# The sole is centered 10.2 cm below and 5.8 cm ahead of the ankle.
 			var planted := sole * Vector3(0., .102, -.058)
@@ -269,12 +330,27 @@ func roll(angle: float) -> void:
 
 
 func set_cockpit(enabled: bool) -> void:
+	cockpit = enabled
 	for attachment in rig.get_children():
 		var bone := rig.get_bone_name(attachment.bone_idx)
 		if bone.begins_with("Crank") or bone.begins_with("Pedal"):
 			continue
+		var is_arm := bone.begins_with("Arm") or bone.begins_with("Forearm")
+		var hide_body := enabled and not is_arm
 		for part in attachment.get_children():
 			if part is MeshInstance3D:
-				part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY if enabled else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+				part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY if hide_body else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 			for detail in part.get_children():
-				detail.visible = not enabled
+				detail.visible = not hide_body
+
+
+func set_air_style(whip: float, xup: float, no_hand: float = 0.0, feet: String = "", release_feet: float = 0.0, side: float = 1.0, crank_turn: float = 0.0) -> void:
+	foot_style = feet
+	foot_amount = clampf(release_feet, 0., 1.)
+	foot_side = side
+	crank_offset = crank_turn
+	no_hand_amount = clampf(no_hand, 0., 1.)
+	whip_basis = Basis(Vector3.UP, whip) * Basis(Vector3.FORWARD, whip * .28)
+	frame_root.transform = Transform3D(whip_basis, STEER_PIVOT - whip_basis * STEER_PIVOT)
+	var turn := Basis(Vector3(.0, .94, -.34).normalized(), xup)
+	steering_root.transform = Transform3D(turn, STEER_PIVOT - turn * STEER_PIVOT)

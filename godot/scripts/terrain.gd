@@ -62,6 +62,9 @@ var _center := Vector2i(2147483647, 2147483647)
 var _terrain_material := ShaderMaterial.new()
 var _plants: Dictionary[String, Mesh] = {}
 var _grass_mesh: ArrayMesh
+var _pilot_grass: ArrayMesh
+var _pilot_rock: ArrayMesh
+var _pilot_assets := preload("res://scripts/visual_pilot_assets.gd").new()
 var _grass_material := StandardMaterial3D.new()
 var _rock := SphereMesh.new()
 var _sandstone: SphereMesh
@@ -128,6 +131,9 @@ func _ready() -> void:
 	_grass_material.roughness = 1.0
 	_grass_material.cull_mode = BaseMaterial3D.CULL_DISABLED
 	_grass_mesh = _build_grass_mesh()
+	_pilot_assets.prepare()
+	_pilot_grass = _build_grass_mesh(true)
+	_pilot_rock = _build_pilot_rock()
 	_build_landmarks()
 	_setup_sea()
 
@@ -768,6 +774,7 @@ func _build_chunk(coord: Vector2i, ramp: Ramp) -> Node3D:
 	if ramp != null:
 		chunk.add_child(ramp.build(origin, height_at))
 	await _scatter(chunk, origin, coord, ramp)
+	_add_street_lamps(chunk, origin)
 	return chunk
 
 
@@ -833,24 +840,32 @@ func _triangle(surface: SurfaceTool, origin: Vector2, a: Vector3, b: Vector3, c:
 
 # A small tuft of thin tapered blades, colour-graded from a dark base to a
 # lighter tip. One mesh is shared by every grass instance in the world.
-func _build_grass_mesh() -> ArrayMesh:
+func _build_grass_mesh(pilot := false) -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 90210
-	var blades := 7
-	var base_color := Color("438447")
-	var tip_color := Color("bfdb54")
+	var blades := 24 if pilot else 7
+	var base_color := Color("315d38") if pilot else Color("438447")
+	var tip_color := Color("83a94d") if pilot else Color("bfdb54")
 	for b in range(blades):
 		var ang := TAU * float(b) / float(blades) + rng.randf_range(-0.4, 0.4)
 		var dir := Vector2(cos(ang), sin(ang))
 		var root := dir * rng.randf_range(0.02, 0.12)
-		var blade_height := rng.randf_range(0.15, 0.34)
-		var half_w := rng.randf_range(0.022, 0.045)
+		var blade_height := rng.randf_range(0.18, 0.40) if pilot else rng.randf_range(0.15, 0.34)
+		var half_w := rng.randf_range(0.009, 0.018) if pilot else rng.randf_range(0.022, 0.045)
 		var side := Vector3(-dir.y, 0.0, dir.x) * half_w
 		var base := Vector3(root.x, 0.0, root.y)
 		var tip := Vector3(root.x + dir.x * blade_height * 0.4, blade_height, root.y + dir.y * blade_height * 0.4)
 		var c_base := base_color * rng.randf_range(0.8, 1.2)
+		if pilot:
+			var mid := base.lerp(tip,.55) - Vector3(dir.x,0,dir.y)*blade_height*.10
+			var points := [base-side,base+side,mid+side*.65,base-side,mid+side*.65,mid-side*.65,mid-side*.65,mid+side*.65,tip]
+			for i in points.size():
+				st.set_normal(Vector3.UP)
+				st.set_color(c_base.lerp(tip_color,clampf(points[i].y/blade_height,0.,1.)))
+				st.add_vertex(points[i])
+			continue
 		st.set_normal(Vector3.UP)
 		st.set_color(c_base)
 		st.add_vertex(base - side)
@@ -996,19 +1011,41 @@ func _scatter(chunk: Node3D, origin: Vector2, coord: Vector2i, ramp: Ramp) -> vo
 			flowers.append(Transform3D(yaw, pos))
 		grass.append(Transform3D(yaw.scaled(Vector3.ONE * rng.randf_range(0.8, 1.5)), pos))
 
+	var pilot := (origin + Vector2(32,32)).distance_to(VISUAL_PILOT_CENTER) <= 200.
 	for species in trees:
-		_add_instances(chunk, _plants[species], trees[species])
+		_add_pilot_plants(chunk, species, trees[species], pilot)
 	for species in bushes:
-		_add_instances(chunk, _plants[species], bushes[species])
+		_add_pilot_plants(chunk, species, bushes[species], pilot)
+	if pilot:
+		# Separate visual RNG: never change existing obstacle or tree placement.
+		var detail_rng := RandomNumberGenerator.new()
+		detail_rng.seed = hash(coord) + 17421
+		for i in range(3800):
+			if i % 64 == 0 and _budget_used():
+				await _resume_build
+			var local := Vector2(detail_rng.randf_range(0.,63.),detail_rng.randf_range(0.,63.))
+			var world := origin + local
+			if surface_at(world.x,world.y) != SURFACE_GRASS or _reserved(world.x,world.y,1.) or _clear_for_jump(world,ramp) or water_distance(world)<1.2 or inland(world)<20.:
+				continue
+			var patch := _color_noise.get_noise_2d(world.x*2.5,world.y*2.5)
+			if patch < -.15:
+				continue
+			var pos := Vector3(local.x,height_at(world.x,world.y)+.015,local.y)
+			var size := detail_rng.randf_range(.65,1.3)
+			var yaw := Basis(Vector3.UP,detail_rng.randf_range(0.,TAU))
+			grass.append(Transform3D(yaw.scaled(Vector3.ONE*size),pos))
+			if i % 19 == 0 and patch > .15:
+				flowers.append(Transform3D(yaw,pos))
+		flowers = flowers.filter(func(t: Transform3D): return _color_noise.get_noise_2d(origin.x+t.origin.x,origin.y+t.origin.z) > .05)
 	_add_instances(chunk, _plants["flowers"], flowers, false)
-	_add_instances(chunk, _rock, rocks)
+	_add_instances(chunk, _pilot_rock if pilot else _rock, rocks)
 	_add_instances(chunk, _sandstone, sandstone)
 	_add_instances(chunk, _plants["cactus"], cacti)
 	await _plant_fields(chunk,origin)
 	_add_instances(chunk, _log, logs)
 	_add_instances(chunk, _mushroom_stem, stems)
 	_add_instances(chunk, _mushroom_cap, caps)
-	_add_instances(chunk, _grass_mesh, grass, false)
+	_add_instances(chunk, _pilot_grass if pilot else _grass_mesh, grass, false)
 	_add_instances(chunk, _plants["reeds"], reeds, false)
 
 
@@ -1227,3 +1264,129 @@ func _build_farm() -> void:
 			_block(yard,Vector3(side*(5+i*2),.65,15),Vector3(.17,1.3,.17),"825035")
 		for h in [.45,1.]:
 			_block(yard,Vector3(side*10,h,15),Vector3(10.,.15,.12),"b0784a",true)
+
+
+# Roadside furniture is streamed with the terrain, not the entire island.
+func _add_street_lamps(chunk: Node3D, origin: Vector2) -> void:
+	var spacing := 32
+	for axis in range(2):
+		var start := origin.y if axis == 0 else origin.x
+		for i in range(ceili(start / spacing), ceili((start + CHUNK_SIZE) / spacing)):
+			var along := float(i * spacing)
+			var side := 1. if i % 2 == 0 else -1.
+			var centers: Array[Vector2] = []
+			if axis == 0:
+				for road_side in [-1.,1.]:
+					centers.append(Vector2(highway_x(along, road_side), along))
+			else:
+				for row in [-470.,90.,530.]:
+					centers.append(Vector2(along, highway_z(along,row)))
+			for center in centers:
+				if highway_distance(center) > .8:
+					continue
+				var offset := Vector2(side * 5.5,0) if axis == 0 else Vector2(0,side * 5.5)
+				var p := center + offset
+				if p.x < origin.x or p.x >= origin.x + CHUNK_SIZE or p.y < origin.y or p.y >= origin.y + CHUNK_SIZE:
+					continue
+				if highway_distance(p) < LANE_EDGE + .7 or inland(p) < 3. or water_distance(p) < 3.:
+					continue
+				_make_street_lamp(chunk, p-origin, height_at(p.x,p.y), -offset.normalized(), false)
+	for cx in [0., WEST]:
+		for z in [-24.,-8.,8.,24.]:
+			var p := Vector2(cx+5.8,VILLAGE.y+z)
+			if p.x >= origin.x and p.x < origin.x+CHUNK_SIZE and p.y >= origin.y and p.y < origin.y+CHUNK_SIZE and highway_distance(p) > LANE_EDGE + .7:
+				_make_street_lamp(chunk,p-origin,height_at(p.x,p.y),Vector2.LEFT,true)
+
+func _make_street_lamp(parent: Node3D, p: Vector2, y: float, toward: Vector2, village: bool) -> void:
+	var root := Node3D.new()
+	root.position = Vector3(p.x,y,p.y)
+	parent.add_child(root)
+	var h := 3.8 if village else 6.5
+	var arm := Vector3(toward.x,0,toward.y) * (0.65 if village else 1.4)
+	_block(root,Vector3(0,h*.5,0),Vector3(.12,h,.12),"49515b")
+	_block(root,Vector3(0,.15,0),Vector3(.25,.3,.25),"343b42")
+	var bracket := MeshInstance3D.new()
+	var bar := BoxMesh.new()
+	bar.size = Vector3(.10,.10,arm.length())
+	bar.material = _prop_material(Color("#49515b"))
+	bracket.mesh = bar
+	bracket.position = Vector3.UP*h + arm*.5
+	bracket.rotation.y = atan2(arm.x,arm.z)
+	root.add_child(bracket)
+	var bulb := MeshInstance3D.new()
+	var shape := BoxMesh.new()
+	shape.size = Vector3(.30,.14,.42)
+	bulb.mesh = shape
+	bulb.position = Vector3.UP*h + arm
+	var material := StandardMaterial3D.new()
+	material.albedo_color = Color("#d6d3c7")
+	material.emission_enabled = true
+	material.emission = Color("#ffd39a") if village else Color("#e5efff")
+	material.emission_energy_multiplier = 0.
+	bulb.material_override = material
+	root.add_child(bulb)
+	var light := OmniLight3D.new()
+	light.position = bulb.position - Vector3.UP*.16
+	light.light_color = material.emission
+	light.omni_range = 12. if village else 19.
+	light.light_energy = 0.
+	light.shadow_enabled = false
+	light.visible = false
+	root.add_child(light)
+	root.set_meta("lamp_light",light)
+	root.set_meta("lamp_material",material)
+	root.add_to_group("street_lamps")
+
+
+# Temporary visual review start on the existing island, not a new route.
+const VISUAL_PILOT_CENTER := Vector2(820., 265.)
+func visual_pilot_spawn() -> Vector3:
+	var best := Vector2.ZERO
+	var score := INF
+	for z in range(137,394,2):
+		for x in range(692,949,2):
+			var p := Vector2(x,z)
+			if surface_at(p.x,p.y) != SURFACE_GRAVEL or _reserved(p.x,p.y,3.) or inland(p) < 55.:
+				continue
+			if _trail_distance(p.x,p.y) > .10 or water_distance(p) < 12.:
+				continue
+			var d := p.distance_squared_to(VISUAL_PILOT_CENTER)
+			if d < score:
+				score = d
+				best = p
+	return Vector3(best.x, riding_height(best.x,best.y) + 2.,best.y)
+
+
+func _add_pilot_plants(chunk: Node3D, species: String, poses: Array, pilot: bool) -> void:
+	var variants: Array = _pilot_assets.meshes.get(species, []) if pilot else []
+	if variants.is_empty():
+		_add_instances(chunk,_plants[species],poses)
+		return
+	var groups: Array = []
+	for mesh in variants:
+		groups.append([])
+	for i in poses.size():
+		groups[i % variants.size()].append(poses[i])
+	for i in variants.size():
+		_add_instances(chunk,variants[i],groups[i])
+
+func _build_pilot_rock() -> ArrayMesh:
+	var source := SphereMesh.new()
+	source.radius = 1.
+	source.height = 1.45
+	source.radial_segments = 12
+	source.rings = 5
+	var arrays := source.get_mesh_arrays()
+	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	for i in vertices.size():
+		var v := vertices[i]
+		var factor := 1. + .13*sin(v.x*8.+v.z*5.)*cos(v.y*7.)
+		vertices[i] = v*factor
+	arrays[Mesh.ARRAY_VERTEX] = vertices
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+	var st := SurfaceTool.new()
+	st.create_from(mesh,0)
+	st.generate_normals()
+	st.set_material(_prop_material(Color("#929da7")))
+	return st.commit()

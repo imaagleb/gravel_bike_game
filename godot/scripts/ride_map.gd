@@ -21,6 +21,7 @@ var _tile_task := -1
 var _tile_key: Vector3i
 var _tile_image: Image
 var _wanted: Array[Vector3i] = []
+var _overview: Array[Vector3i] = []
 var _ramps := {}
 var _heading := 0.
 
@@ -31,7 +32,16 @@ func setup(world: WorldGenerator, rider: Node3D, expanded: bool) -> void:
 	full = expanded
 	clip_contents = true
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
-	if not full:
+	if full:
+		# Pop the coarse island first, even while the panel is hidden.
+		for step in [8, 16, 32]:
+			var edge := ceili(EXTENT / (TILE * step))
+			for x in range(-edge, edge):
+				for y in range(-edge, edge):
+					var key := Vector3i(x, y, step)
+					if _tile_distance(key, Vector2.ZERO) <= pow(EXTENT + TILE * step, 2):
+						_overview.append(key)
+	else:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 		get_viewport().size_changed.connect(_resize_mini)
 		_resize_mini()
@@ -49,6 +59,8 @@ func _player() -> Vector2:
 
 
 func _process(delta: float) -> void:
+	if full:
+		_stream_map(center)
 	if not is_visible_in_tree():
 		return
 	if full:
@@ -152,20 +164,31 @@ func _stream_map(point: Vector2) -> void:
 		_tile_task = -1
 		_store_tile(_tile_key, _tile_image)
 		queue_redraw()
-	if not _wanted.is_empty():
-		_wanted.sort_custom(func(a: Vector3i, b: Vector3i):
-			return _tile_distance(a,point) > _tile_distance(b,point))
-		_tile_key = _wanted.pop_back()
-		_tile_task = WorkerThreadPool.add_task(_paint_next)
+	if full and not _overview.is_empty() and (_overview.back().z > 8 or not is_visible_in_tree()):
+		_tile_key = _overview.pop_back()
+		if _tiles.has(_tile_key):
+			return
+	elif not _wanted.is_empty() and is_visible_in_tree():
+		var nearest := 0
+		var distance := INF
+		for i in _wanted.size():
+			var d := _tile_distance(_wanted[i], point)
+			if d < distance:
+				nearest = i
+				distance = d
+		_tile_key = _wanted.pop_at(nearest)
+	else:
+		return
+	_tile_task = WorkerThreadPool.add_task(_paint_next)
 
 
 func _tile_distance(key: Vector3i, point: Vector2) -> float:
-	return (Vector2(key.x + .5, key.y + .5) * TILE + point).length_squared()
+	return (Vector2(key.x + .5, key.y + .5) * TILE * key.z + point).length_squared()
 
 
 func _paint_next() -> void:
 	# Only read terrain parameters and write a private image on the worker.
-	_tile_image = _paint_tile(Vector2i(_tile_key.x,_tile_key.y),1)
+	_tile_image = _paint_tile(Vector2i(_tile_key.x,_tile_key.y),_tile_key.z)
 
 
 func _paint_tile(coord: Vector2i, step: int) -> Image:
@@ -218,8 +241,11 @@ func _paint_tile(coord: Vector2i, step: int) -> Image:
 
 
 func _store_tile(key: Vector3i, img: Image) -> void:
-	if _tiles.size() >= 240:
-		_tiles.erase(_tiles.keys()[0])
+	if _tiles.size() >= (768 if full else 240):
+		for old: Vector3i in _tiles.keys():
+			if old.z < 8:
+				_tiles.erase(old)
+				break
 	var texture := ImageTexture.create_from_image(img)
 	_tiles[key] = texture
 
@@ -232,8 +258,8 @@ func _draw() -> void:
 	var step := maxi(1, 8 >> zoom) if full else 1
 	var span := float(TILE * step)
 	var radius := size * .5 / scale_px
+	_wanted.clear()
 	if not full:
-		_wanted.clear()
 		radius += Vector2.ONE * 32.
 	var lo := Vector2i(((-center-radius)/span).floor())
 	var hi := Vector2i(((-center+radius)/span).floor())
@@ -246,13 +272,22 @@ func _draw() -> void:
 			var a := _screen(p).round()
 			var b := _screen(p - Vector2.ONE * span).round()
 			var key := Vector3i(x,y,step)
-			if not _tiles.has(key):
-				if not full:
-					if _tile_task < 0 or key != _tile_key:
-						_wanted.append(key)
-					continue
-				_store_tile(key, _paint_tile(cell,step))
-			draw_texture_rect(_tiles[key],Rect2(a,b-a),false)
+			var dest := Rect2(a,b-a)
+			if _tiles.has(key):
+				draw_texture_rect(_tiles[key],dest,false)
+				continue
+			if _tile_task < 0 or key != _tile_key:
+				_wanted.append(key)
+			# Crop a cached parent while the detailed tile is being painted.
+			var factor := 2
+			while full and step * factor <= 32:
+				var parent := (Vector2(cell) / factor).floor()
+				var coarse := Vector3i(int(parent.x), int(parent.y), step * factor)
+				if _tiles.has(coarse):
+					var src := Rect2((Vector2(cell) / factor - parent) * TILE, Vector2.ONE * TILE / factor)
+					draw_texture_rect_region(_tiles[coarse], dest, src)
+					break
+				factor *= 2
 	if full and step >= 4:
 		for row: float in terrain.CROSSINGS:
 			var highway := PackedVector2Array()

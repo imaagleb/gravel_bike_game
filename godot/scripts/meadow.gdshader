@@ -28,8 +28,22 @@ float hash(vec2 p) {
 	return fract((v.x + v.y) * v.z);
 }
 
+float noise2(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	f = f*f*(3.-2.*f);
+	return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y);
+}
+
+float ground_height(vec2 p, float road_mask) {
+	float fine = noise2(p*36.);
+	float grit = noise2(p*12.);
+	return mix(fine*.35+grit*.65, fine*.65+grit*.35,road_mask);
+}
+
 void fragment() {
 	float path = UV.x;
+	float pilot = 1.-smoothstep(175.,205.,distance(world.xz,vec2(820.,265.)));
 	vec3 field = mix(meadow, lime, smoothstep(.08, .95, UV.y));
 	field = mix(field, shore, 1. - smoothstep(-9., -4., world.y));
 	field = mix(field, mix(shore, meadow, smoothstep(12., 30., UV2.x)), 1. - smoothstep(65., 165., UV2.x));
@@ -79,7 +93,11 @@ void fragment() {
 		paving *= .79 + .21 * edge_light;
 		trail = mix(paving, trail, smoothstep(-.4,2.,street));
 	}
-	float edge = path + .011 * (hash(floor(world.xz * 3.)) - .5);
+	float patch = noise2(world.xz*.38)*.6+noise2(world.xz*1.7)*.4;
+	float micro = noise2(world.xz*19.);
+	field = mix(field,field*mix(vec3(.64,.75,.59),vec3(1.16,1.09,.83),patch)*(.88+.24*micro),pilot);
+	trail = mix(trail,trail*(.76+.30*patch+.20*micro)*(1.-stone*fade*.23),pilot);
+	float edge = path + .011 * (hash(floor(world.xz * 3.)) - .5) + pilot*.045*(noise2(world.xz*1.8)-.5);
 	ALBEDO = mix(trail * vec3(.87,.81,.82), field * vec3(.77,.78,.88), max(smoothstep(.117,.143,edge), 1.-smoothstep(8.,11.,UV2.x)));
 	vec2 axes = abs(COLOR.rg - vec2(.5)) * 20.;
 	float vertical = max(axes.x, COLOR.b * 10.);
@@ -95,5 +113,14 @@ void fragment() {
 		asphalt = mix(asphalt,vec3(.91,.89,.76),paint);
 		ALBEDO = mix(asphalt,ALBEDO,smoothstep(road_edge-.07,road_edge+.07,road));
 	}
+	float road_mask = 1.-smoothstep(.10,.15,edge);
+	float bump = ground_height(world.xz,road_mask);
+	vec3 dpdx = dFdx(VERTEX);
+	vec3 dpdy = dFdy(VERTEX);
+	vec3 r1 = cross(dpdy,NORMAL);
+	vec3 r2 = cross(NORMAL,dpdx);
+	float det = dot(dpdx,r1);
+	vec3 grad = sign(det)*(dFdx(bump)*r1+dFdy(bump)*r2);
+	NORMAL = normalize(NORMAL*max(abs(det),.000001)-grad*.018*pilot*fade);
 	ROUGHNESS = 1.;
 }

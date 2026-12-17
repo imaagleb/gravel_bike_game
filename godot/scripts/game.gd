@@ -36,6 +36,7 @@ uniform float cloud_speed : hint_range(0.0, 0.05) = 0.0025;
 uniform float cloud_coverage : hint_range(0.0, 1.0) = 0.46;
 uniform float cloud_softness : hint_range(0.01, 1.0) = 0.25;
 uniform float sun_disc_size : hint_range(0.0, 0.1) = 0.02;
+uniform float night_amount = 0.0;
 uniform float sun_glow : hint_range(0.0, 2.0) = 0.8;
 
 void sky() {
@@ -66,9 +67,12 @@ void sky() {
 	float disc = smoothstep(cos(sun_disc_size), cos(sun_disc_size * 0.25), d);
 	float glow = pow(d, 32.0) * sun_glow + pow(d, 256.0) * 0.6;
 	float sun_on = LIGHT0_ENABLED ? 1.0 : 0.0;
-	vec3 sun_tint = LIGHT0_COLOR * max(LIGHT0_ENERGY, 1.0) * sun_on;
+	vec3 sun_tint = LIGHT0_COLOR * LIGHT0_ENERGY * sun_on;
 	float occl = mix(1.0, 0.30, clouds);                    // clouds dim the sun
 
+	vec3 cell = floor(EYEDIR * 420.0);
+	float star = step(.9985, fract(sin(dot(cell, vec3(12.9898, 78.233, 37.719))) * 43758.5453));
+	base += vec3(star * night_amount * smoothstep(.05, .25, up) * .65);
 	COLOR = mix(base, cloud_col, clouds) + (disc + glow) * sun_tint * occl;
 }
 """
@@ -91,7 +95,6 @@ const DISTANCES := [6.3, 3.65, 0., 4.7, 11.]
 const PITCHES := [.35, .48, 0., .35, 1.18]
 const COCKPIT := 2
 var _view := 0
-var _trick_camera := false
 var _camera_heading := 0.
 var _resume: Button
 var _cam_yaw := 0.0        # horizontal angle around the bike
@@ -102,6 +105,7 @@ var _paused := false
 var _pause_menu: CanvasLayer
 var _pause_buttons: CenterContainer
 var _map_panel: Control
+var _profile_pending := false
 var _map_button: Button
 var _map: RideMap
 var _mini: RideMap
@@ -130,7 +134,7 @@ func _ready() -> void:
 	add_child(terrain)
 
 	bike = BikeScript.new()
-	bike.position = Vector3(0, terrain.height_at(0.0, 0.0) + 2.0, 0.0)
+	bike.position = terrain.visual_pilot_spawn() if not open_map_on_start else Vector3(0, terrain.height_at(0.0, 0.0) + 2.0, 0.0)
 	# Передаём байку функцию высоты рельефа (страховка от проваливания)
 	bike.ground_height = terrain.riding_height
 	bike.route = terrain.coast
@@ -176,15 +180,19 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	if _paused:
+		if _profile_pending and _map_panel.visible and not terrain.coast.active:
+			_update_profile()
 		return
 	_update_udp(delta)
 	_check_reset()
 	terrain.update_chunks(bike.global_position)
 	_birds.advance(delta, bike.global_position, bike.forward_dir(), terrain)
 	var alpine_view := smoothstep(850.,1230.,bike.global_position.x)
-	_ride_env.fog_depth_end = lerpf(102.,245.,alpine_view)
+	_weather.advance(delta, bike.global_position, lerpf(102.,245.,alpine_view))
+	_weather.aim(bike.forward_dir())
+	_update_street_lights(delta)
 	hud.update_meter(bike)
-	audio.update(delta, bike.global_position, bike.speed, bike.airborne, _just_jumped)
+	audio.update(delta, bike.global_position, bike.speed, bike.airborne, _just_jumped, bike.cadence, bike.velocity.y)
 	_just_jumped = false
 
 
@@ -246,6 +254,18 @@ func _setup_input_map() -> void:
 	_add_joy_motion("map_down", JOY_AXIS_LEFT_Y, 1.)
 	_add_joy_button("next_camera", JOY_BUTTON_Y)
 	_add_joy_button("pause_ride", JOY_BUTTON_START)
+	_add_key("moto_whip", KEY_Z)
+	_add_key("x_up", KEY_V)
+	_add_key("no_hand", KEY_N)
+	_add_key("can_can", KEY_J)
+	_add_key("no_foot", KEY_K)
+	_add_key("crankflip", KEY_L)
+	_add_joy_button("no_foot", JOY_BUTTON_DPAD_DOWN)
+	_add_joy_button("can_can", JOY_BUTTON_LEFT_STICK)
+	_add_joy_button("crankflip", JOY_BUTTON_BACK)
+	_add_joy_button("no_hand", JOY_BUTTON_DPAD_UP)
+	_add_joy_button("moto_whip", JOY_BUTTON_DPAD_LEFT)
+	_add_joy_button("x_up", JOY_BUTTON_DPAD_RIGHT)
 	_add_key("next_camera", KEY_C)
 	_add_key("pause_ride", KEY_ESCAPE)
 	_add_key("previous_course", KEY_Q)
@@ -292,6 +312,7 @@ func _add_key(name: String, keycode: int) -> void:
 
 # --- World ------------------------------------------------------------------
 var _ride_env: Environment
+var _weather: Node
 
 func _setup_world() -> void:
 	var env := Environment.new()
@@ -326,6 +347,9 @@ func _setup_world() -> void:
 	sun.light_energy = .72
 	sun.light_color = Color(1.0, 0.97, 0.90)
 	add_child(sun)
+	_weather = preload("res://scripts/dynamic_weather.gd").new()
+	add_child(_weather)
+	_weather.setup(env, sun, sky.sky_material)
 
 
 # Builds a procedural sky material: blue gradient + drifting noise clouds + sun.
@@ -635,15 +659,24 @@ func _select_course(index: int) -> void:
 		_course_buttons[i].visible = i in course.GROUPS[level]
 	_fit_course_columns()
 	_course_buttons[course.selected].button_pressed = true
-	var stats: Vector2 = course.profile()
-	_route_button.text = "▶ Старт · %d мин · Круг %.2f км · Набор %.0f м · Уклон до %.1f %% · A / Enter" % [
-		course.duration / 60., course.length / 1000., stats.x, stats.y]
+	_profile_pending = true
+	_route_button.text = "▶ Старт · %d мин · Круг %.2f км · Расчёт профиля… · A / Enter" % [
+		course.duration / 60., course.length / 1000.]
 	_map.overview()
 	if course.tracks.has(course.selected):
 		_map.center = course.tracks[course.selected].center
 		_map.zoom = 2
 	elif course.selected != 0:
 		_map.zoom = 1
+
+
+func _update_profile() -> void:
+	var course = terrain.coast
+	var stats: Vector2 = course.profile()
+	if stats.is_finite():
+		_profile_pending = false
+		_route_button.text = "▶ Старт · %d мин · Круг %.2f км · Набор %.0f м · Уклон до %.1f %% · A / Enter" % [
+			course.duration / 60., course.length / 1000., stats.x, stats.y]
 
 
 func _show_map(open: bool) -> void:
@@ -815,38 +848,34 @@ func _update_speed(delta: float) -> void:
 
 func _select_view(index: int) -> void:
 	_view = index
-	_trick_camera = false
 	_cam_yaw = PI * .5 if index == 3 else 0.
 	_cam_pitch = PITCHES[index]
 	cam.fov = 85. if index == COCKPIT else 64.
-	cam.near = .1 if index == COCKPIT else .05
+	cam.near = .035 if index == COCKPIT else .05
 	bike._model.set_cockpit(index == COCKPIT)
 	_update_camera(1.)
 	cam.reset_physics_interpolation()
 
 
 func _update_camera(delta: float) -> void:
-	var outside: bool = _view == COCKPIT and bike.trick != BikeScript.Trick.NONE
-	var cut := outside != _trick_camera
-	if cut:
-		_trick_camera = outside
-		bike._model.set_cockpit(not outside)
-		cam.fov = 64. if outside else 85.
-		delta = 1.
-	if _view == COCKPIT and not outside:
-		# Keep the horizon level and the eyes centred over the bar on cross-slopes.
-		cam.global_position = bike._model.to_global(Vector3(0, 1.47, .215))
-		cam.global_position -= bike.global_basis.x * (.09 * sin(-bike.rotation.z))
-		var direction: Vector3 = bike.forward_dir()
-		direction.y = -tan(clampf(bike.rotation.x + .28 + bike.balance_pitch * .45, -.52, .94))
-		cam.look_at(cam.global_position + direction, Vector3.UP)
-		if cut:
-			cam.reset_physics_interpolation()
+	if _view == COCKPIT:
+		cam.global_position = bike._model.to_global(Vector3(0, 1.49, .16))
+		# Follow the actual stunt transform, including full spins and flips.
+		# Use the model's up vector so inverted tricks do not singularly flip look_at.
+		if bike.airborne and bike.trick != BikeScript.Trick.NONE:
+			var stunt_basis: Basis = bike._model.global_basis.orthonormalized()
+			var gaze := stunt_basis * Vector3(0, -sin(.40), cos(.40))
+			cam.look_at(cam.global_position + gaze, stunt_basis.y)
+		else:
+			cam.global_position -= bike.global_basis.x * (.09 * sin(-bike.rotation.z))
+			var direction: Vector3 = bike.forward_dir()
+			direction.y = -tan(clampf(bike.rotation.x + .40 + bike.balance_pitch * .45, -.52, .94))
+			cam.look_at(cam.global_position + direction, Vector3.UP)
 		return
 	_camera_heading = lerp_angle(_camera_heading, bike.heading, minf(delta * 10., 1.))
-	var cam_angle: float = _camera_heading + (1.1 if outside else _cam_yaw)
-	var dist: float = DISTANCES[3 if outside else _view]
-	var pitch := .32 if outside else _cam_pitch
+	var cam_angle: float = _camera_heading + _cam_yaw
+	var dist: float = DISTANCES[_view]
+	var pitch := _cam_pitch
 	var y := sin(pitch) * dist
 	var horiz := cos(pitch) * dist
 	# Behind the bike = opposite of its forward direction.
@@ -867,8 +896,6 @@ func _update_camera(delta: float) -> void:
 		if point.y < clearance:
 			cam.global_position.y += (clearance - point.y) / t
 	cam.look_at(focus, Vector3.UP)
-	if cut:
-		cam.reset_physics_interpolation()
 
 
 func _exit_tree() -> void:
@@ -937,3 +964,26 @@ func _check_reset() -> void:
 		bike.airborne = false
 		bike.reset_balance()
 		bike.reset_physics_interpolation()
+
+
+var _lamp_timer := 0.0
+func _update_street_lights(delta: float) -> void:
+	_lamp_timer -= delta
+	if _lamp_timer > 0.:
+		return
+	_lamp_timer = .25
+	var hour: float = _weather.hour
+	var darkness := 1. - smoothstep(-.10,.12,sin((hour-6.)*TAU/24.))
+	var nearby: Array[Node3D] = []
+	for lamp in get_tree().get_nodes_in_group("street_lamps"):
+		var light: OmniLight3D = lamp.get_meta("lamp_light")
+		var mat: StandardMaterial3D = lamp.get_meta("lamp_material")
+		mat.emission_energy_multiplier = darkness * 2.
+		light.visible = false
+		if darkness > .02 and lamp.global_position.distance_squared_to(bike.global_position) < 6400.:
+			nearby.append(lamp)
+	nearby.sort_custom(func(a: Node3D,b: Node3D): return a.global_position.distance_squared_to(bike.global_position) < b.global_position.distance_squared_to(bike.global_position))
+	for i in mini(12,nearby.size()):
+		var light: OmniLight3D = nearby[i].get_meta("lamp_light")
+		light.light_energy = darkness * 1.7
+		light.visible = true

@@ -1,0 +1,2 @@
+# Alpine Coast / Visual Benchmark 01
+Open alpine_coast.tscn in Godot and press F6. W/Up accelerates, S/Down brakes, A/D uses existing RideControls, R resets. Standalone procedural art prototype; existing cyclist and bike script reused. No trainer speed integration in this scene. Mountains and vegetation are primitive placeholders; gravel shader is procedural color detail. Runtime and performance not yet verified.
