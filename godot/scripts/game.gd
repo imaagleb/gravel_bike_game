@@ -322,14 +322,14 @@ func _setup_world() -> void:
 	sky.sky_material = _make_cloud_sky()
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color("d1ebfa")
-	env.ambient_light_energy = .58
-	env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+	env.ambient_light_color = Color("e0e9f2")
+	env.ambient_light_energy = .48
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.fog_enabled = true
 	env.fog_mode = Environment.FOG_MODE_DEPTH
 	env.fog_light_color = Color(.58, .77, .87)
-	env.fog_depth_begin = 28.0
-	env.fog_depth_end = 102.0
+	env.fog_depth_begin = 85.0
+	env.fog_depth_end = 340.0
 	env.fog_depth_curve = 1.0
 	# Keep the haze on the distant terrain but off the sky dome: with the default
 	# 1.0 the sky background is painted solid fog colour and the sun + clouds
@@ -344,8 +344,8 @@ func _setup_world() -> void:
 	sun.rotation = Vector3(deg_to_rad(-45), deg_to_rad(-40), 0)
 	sun.add_to_group("graphics_sun")
 	Graphics.configure_sun(sun)
-	sun.light_angular_distance = 1.0
-	sun.light_energy = .72
+	sun.light_angular_distance = .65
+	sun.light_energy = 1.65
 	sun.light_color = Color(1.0, 0.97, 0.90)
 	add_child(sun)
 	_weather = preload("res://scripts/dynamic_weather.gd").new()

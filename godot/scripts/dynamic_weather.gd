@@ -76,7 +76,7 @@ func advance(delta: float, pos: Vector3, normal_visibility: float) -> void:
 	var day := smoothstep(-.14,.20,elevation)
 	var twilight := (1. - smoothstep(.04,.40,absf(elevation))) * smoothstep(-.22,-.03,elevation)
 	sun.rotation = Vector3(-asin(clampf(elevation,-1.,1.)), (hour - 12.) * .16 - .7, 0)
-	sun.light_energy = .72 * day * (1. - .68 * cloud) * smoothstep(-.02,.12,elevation)
+	sun.light_energy = 1.65 * day * (1. - .68 * cloud) * smoothstep(-.02,.12,elevation)
 	sun.light_color = Color(1.,.97,.90).lerp(Color(1.,.48,.24),twilight)
 	var top := Color("#071226").lerp(Color(.06,.48,.83),day).lerp(Color("#596879"),cloud * day * .8)
 	var horizon := Color("#18243b").lerp(Color(.58,.77,.87),day).lerp(Color("#ed9362"),twilight * (1. - cloud))
@@ -94,11 +94,11 @@ func advance(delta: float, pos: Vector3, normal_visibility: float) -> void:
 		sky.ground_horizon_color = horizon
 		sky.ground_bottom_color = top.darkened(.5)
 		sky.sun_angle_max = 18. * day
-	env.ambient_light_color = Color("#718bbd").lerp(Color("#d1ebfa"),day)
-	env.ambient_light_energy = lerpf(.17,.58,day) * (1. - .25 * cloud)
+	env.ambient_light_color = Color("#718bbd").lerp(Color("#e0e9f2"),day)
+	env.ambient_light_energy = lerpf(.17,.48,day) * (1. - .25 * cloud)
 	env.fog_light_color = horizon
-	env.fog_depth_begin = lerpf(28.,8.,mist)
-	env.fog_depth_end = lerpf(normal_visibility,38.,mist)
+	env.fog_depth_begin = lerpf(85.,8.,mist)
+	env.fog_depth_end = lerpf(maxf(normal_visibility,340.),38.,mist)
 	rain.global_position = pos + Vector3.UP * 8.
 	rain.amount_ratio = wet
 	rain.emitting = wet > .015
