@@ -23,6 +23,10 @@ var steering_root := Node3D.new()
 const STEER_PIVOT := Vector3(0, .924, .44)
 var whip_basis := Basis.IDENTITY
 var no_hand_amount := 0.0
+var foot_style := ""
+var foot_amount := 0.0
+var foot_side := 1.0
+var crank_offset := 0.0
 
 
 func _ready() -> void:
@@ -262,7 +266,8 @@ func pose(angle: float, shift := 0., support := 0., sole := Transform3D.IDENTITY
 		var elbow := _joint(shoulder, grip, pole, .32, .30)
 		_place("Arm" + s, shoulder, _axis(elbow - shoulder))
 		_place("Forearm" + s, elbow, _axis(grip - elbow))
-		var phase := angle + (PI if side < 0 else 0.0)
+		var base_phase := angle + (PI if side < 0 else 0.0)
+		var phase := base_phase + crank_offset
 		var axle := BB + Vector3(.072 * side, 0, 0)
 		var crank := Basis(Vector3.RIGHT, phase)
 		var pedal := axle + crank.y * .175
@@ -271,6 +276,20 @@ func pose(angle: float, shift := 0., support := 0., sole := Transform3D.IDENTITY
 		var shoe := Basis(Vector3.RIGHT, .12 - .12 * cos(phase))
 		var ankle := frame_root.transform * (pedal + Vector3(.045 * side, 0, 0) - shoe * Vector3(0, -.111, .093))
 		shoe = whip_basis * shoe
+		if foot_amount > 0.:
+			var target := ankle
+			if foot_style == "No Foot":
+				target = Vector3(.43 * side, .57, .10)
+			elif foot_style == "Can Can" and side == -foot_side:
+				target = Vector3(.34 * foot_side, .98, .30)
+			elif foot_style == "Crankflip":
+				var rest_crank := Basis(Vector3.RIGHT, base_phase)
+				var rest_shoe := Basis(Vector3.RIGHT, .12 - .12 * cos(base_phase))
+				var rest_ankle := axle + rest_crank.y * .175 + Vector3(.045 * side, 0, 0) - rest_shoe * Vector3(0, -.111, .093)
+				target = rest_ankle + Vector3(.13 * side, .19, 0)
+				ankle = rest_ankle
+				shoe = rest_shoe
+			ankle = ankle.lerp(target, foot_amount)
 		if side == 1 and support > 0.:
 			# The sole is centered 10.2 cm below and 5.8 cm ahead of the ankle.
 			var planted := sole * Vector3(0., .102, -.058)
@@ -304,7 +323,11 @@ func set_cockpit(enabled: bool) -> void:
 				detail.visible = not hide_body
 
 
-func set_air_style(whip: float, xup: float, no_hand: float = 0.0) -> void:
+func set_air_style(whip: float, xup: float, no_hand: float = 0.0, feet: String = "", release_feet: float = 0.0, side: float = 1.0, crank_turn: float = 0.0) -> void:
+	foot_style = feet
+	foot_amount = clampf(release_feet, 0., 1.)
+	foot_side = side
+	crank_offset = crank_turn
 	no_hand_amount = clampf(no_hand, 0., 1.)
 	whip_basis = Basis(Vector3.UP, whip) * Basis(Vector3.FORWARD, whip * .28)
 	frame_root.transform = Transform3D(whip_basis, STEER_PIVOT - whip_basis * STEER_PIVOT)

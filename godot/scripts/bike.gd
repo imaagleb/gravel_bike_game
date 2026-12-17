@@ -215,7 +215,7 @@ func _animate_drive(metres: float, delta: float) -> void:
 	var support := smoothstep(0., 1., _stop_progress)
 	_support.rotation.z = -.16 * support
 	var rpm := cadence if cadence >= 0.0 else minf(105.0, speed * 12.0)
-	if rpm > 0.0 and not on_front_wheel():
+	if rpm > 0.0 and not on_front_wheel() and style_kind != "Crankflip":
 		_pedal_angle = fposmod(_pedal_angle + rpm * (1. - support) * delta * TAU / 60.0, TAU)
 	if support > 0. and not airborne:
 		var contact := to_global(Vector3(.41, 0., .08))
@@ -290,6 +290,15 @@ func _update_trick(delta: float) -> void:
 		elif Input.is_action_just_pressed("no_hand"):
 			style_kind = "No Hander"
 			style_duration = .68
+		elif Input.is_action_just_pressed("can_can"):
+			style_kind = "Can Can"
+			style_duration = .70
+		elif Input.is_action_just_pressed("no_foot"):
+			style_kind = "No Foot"
+			style_duration = .64
+		elif Input.is_action_just_pressed("crankflip"):
+			style_kind = "Crankflip"
+			style_duration = .70
 		if not style_kind.is_empty():
 			style_side = -1. if steer < -.1 else 1.
 	if not style_kind.is_empty():
@@ -297,7 +306,10 @@ func _update_trick(delta: float) -> void:
 		var amount := sin(PI * style_time / style_duration)
 		var phase := style_time / style_duration
 		var release := smoothstep(0., .30, phase) * (1. - smoothstep(.60, 1., phase)) if style_kind == "No Hander" else 0.
-		_model.set_air_style(style_side * amount * .85 if style_kind == "Moto Whip" else 0., style_side * amount * PI if style_kind == "X-Up" else 0., release)
+		var feet := style_kind if style_kind in ["Can Can", "No Foot", "Crankflip"] else ""
+		var foot_release := smoothstep(0., .22, phase) * (1. - smoothstep(.78, 1., phase)) if not feet.is_empty() else 0.
+		var crank_turn := -TAU * smoothstep(.24, .76, phase) if feet == "Crankflip" else 0.
+		_model.set_air_style(style_side * amount * .85 if style_kind == "Moto Whip" else 0., style_side * amount * PI if style_kind == "X-Up" else 0., release, feet, foot_release, style_side, crank_turn)
 		return
 	var stick := Input.get_axis("stick_back", "stick_forward")
 	# A held throttle must not start a frontflip at takeoff.
