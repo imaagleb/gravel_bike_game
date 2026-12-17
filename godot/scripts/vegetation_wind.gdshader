@@ -25,6 +25,7 @@ void fragment() {
 	if (vertex_color) { c *= COLOR; }
 	if (cutout && c.a < cutoff) { discard; }
 	ALBEDO = c.rgb;
+	BACKLIGHT = ALBEDO * .18;
 	ROUGHNESS = roughness_value;
 	if (has_normal) { NORMAL_MAP = texture(normal_tex, UV).rgb; }
 }

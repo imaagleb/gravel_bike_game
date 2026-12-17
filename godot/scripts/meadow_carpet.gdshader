@@ -17,5 +17,6 @@ void fragment(){
 	float h = pow(UV.y,1.2);
 	vec3 color = mix(root_color.rgb,tip_color.rgb,h);
 	ALBEDO = color * mix(.8,1.12,patch)*UV.x;
+	BACKLIGHT = ALBEDO * .35;
 	ROUGHNESS = 1.;
 }

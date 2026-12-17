@@ -97,6 +97,8 @@ func advance(delta: float, pos: Vector3, normal_visibility: float) -> void:
 	env.ambient_light_color = Color("#718bbd").lerp(Color("#e0e9f2"),day)
 	env.ambient_light_energy = lerpf(.17,.48,day) * (1. - .25 * cloud)
 	env.fog_light_color = horizon
+	env.volumetric_fog_density = lerpf(.006,.025,mist)
+	env.volumetric_fog_albedo = Color("#dce7ed")
 	env.fog_depth_begin = lerpf(85.,8.,mist)
 	env.fog_depth_end = lerpf(maxf(normal_visibility,340.),38.,mist)
 	rain.global_position = pos + Vector3.UP * 8.

@@ -56,10 +56,14 @@ void sky() {
 		+ textureLod(cloud_noise, uv + wind * 0.14, 0.0).r * 0.30
 		+ textureLod(cloud_noise, uv * 2.1 + wind * 0.55, 0.0).r * 0.15;
 
-	float clouds = smoothstep(cloud_coverage, cloud_coverage + .045, n);
+	float detail = textureLod(cloud_noise, uv * 4.3, 0.0).r;
+	n += (detail - .5) * .075;
+	float clouds = smoothstep(cloud_coverage, cloud_coverage + .085, n);
 	clouds *= smoothstep(.13, .32, up);   // only fade right at the horizon
 	vec3 cloud_col = mix(cloud_shadow_color, cloud_color,
 		clamp((n - cloud_coverage) / cloud_softness, 0.0, 1.0));
+	float edge_light = max(0.0, n - textureLod(cloud_noise, uv * .5 + LIGHT0_DIRECTION.xz * .045, 0.0).r);
+	cloud_col += LIGHT0_COLOR * edge_light * .22;
 
 	// Sun: bright disc + glow, driven by the scene's DirectionalLight3D.
 	vec3 sun_dir = LIGHT0_DIRECTION;                        // points toward the sun
@@ -338,6 +342,8 @@ func _setup_world() -> void:
 
 	var we := WorldEnvironment.new()
 	we.environment = env
+	we.add_to_group("graphics_environment")
+	Graphics.configure_environment(env)
 	add_child(we)
 
 	var sun := DirectionalLight3D.new()

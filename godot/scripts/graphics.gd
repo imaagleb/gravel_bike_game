@@ -41,9 +41,21 @@ func apply() -> void:
 	counter.visible = show_fps
 	for light in get_tree().get_nodes_in_group("graphics_sun"):
 		configure_sun(light)
+	for world in get_tree().get_nodes_in_group("graphics_environment"):
+		configure_environment(world.environment)
+
+func configure_environment(env: Environment) -> void:
+	env.ssao_enabled = shadows > 0
+	env.ssao_radius = .65
+	env.ssao_intensity = 1.15
+	env.volumetric_fog_enabled = shadows == 2
+	env.volumetric_fog_density = .008
+	env.volumetric_fog_length = 100.
+	env.volumetric_fog_anisotropy = .65
 
 func configure_sun(light: DirectionalLight3D) -> void:
 	light.shadow_enabled = shadows > 0
+	light.light_volumetric_fog_energy = .8 if shadows == 2 else 0.
 	light.directional_shadow_max_distance = 65. if shadows == 1 else 140.
 
 func save() -> void:

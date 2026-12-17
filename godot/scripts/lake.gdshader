@@ -18,7 +18,7 @@ void fragment() {
 	water += sand*shallow_mask;
 	float foam = (1.-smoothstep(.06,.22,abs(depth-.22-.10*sin(a)))) * smoothstep(.15,.85,sin(b)*.5+.5);
 	ALBEDO = mix(water,vec3(.83,.94,.88),foam*.48);
-	ROUGHNESS = .27;
-	SPECULAR = .42;
+	ROUGHNESS = mix(.13,.29,clamp(weather_wind.y*.5,0.,1.));
+	SPECULAR = .5;
 	NORMAL = normalize(NORMAL + vec3(cos(a),0.,cos(b))*.035*weather_wind.y);
 }
