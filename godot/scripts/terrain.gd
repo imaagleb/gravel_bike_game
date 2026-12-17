@@ -67,8 +67,8 @@ var _pilot_rock: ArrayMesh
 var _pilot_assets := preload("res://scripts/visual_pilot_assets.gd").new()
 var _grass_material := StandardMaterial3D.new()
 var _rock := SphereMesh.new()
-var _sandstone: SphereMesh
-var _log := CylinderMesh.new()
+var _sandstone: Mesh
+var _log: Mesh
 var _mushroom_stem := CylinderMesh.new()
 var _mushroom_cap := SphereMesh.new()
 var _meadow_carpet: ArrayMesh
@@ -102,18 +102,7 @@ func _ready() -> void:
 		if not _plants.has(kind):
 			_plants[kind] = woodland.build(kind)
 
-	_rock.radius = 1.0
-	_rock.height = 1.45
-	_rock.radial_segments = 7
-	_rock.rings = 3
-	_rock.material = _prop_material(Color("#807469"))
-	_sandstone = _rock.duplicate()
-	_sandstone.material = _prop_material(Color("#b66b43"))
-	_log.height = 1.0
-	_log.top_radius = 0.67
-	_log.bottom_radius = 1.0
-	_log.radial_segments = 6
-	_log.material = _prop_material(Color("#73533a"))
+	_log = _build_natural_log()
 	_mushroom_stem.height = 0.15
 	_mushroom_stem.top_radius = 0.026
 	_mushroom_stem.bottom_radius = 0.036
@@ -135,6 +124,7 @@ func _ready() -> void:
 	_pilot_assets.prepare()
 	_pilot_grass = _build_grass_mesh(true)
 	_pilot_rock = _build_pilot_rock()
+	_sandstone = _build_pilot_rock(Color("#a77e60"))
 	_build_landmarks()
 	_setup_sea()
 
@@ -953,7 +943,8 @@ func _scatter(chunk: Node3D, origin: Vector2, coord: Vector2i, ramp: Ramp) -> vo
 			continue
 		var pos := Vector3(local.x, height_at(world.x, world.y), local.y)
 		var yaw := Basis(Vector3.UP, rng.randf_range(0.0, TAU))
-		var on_trail := surface_at(world.x, world.y) == SURFACE_GRAVEL
+		if not _natural_prop_clear(world):
+			continue
 		var sand := sand_weight(world)
 		if sand > 0. and rng.randf() < sand:
 			if i % 4 == 0 and _trail_distance(world.x,world.y) > .23:
@@ -967,24 +958,15 @@ func _scatter(chunk: Node3D, origin: Vector2, coord: Vector2i, ramp: Ramp) -> vo
 			continue
 		match i % 3:
 			0:
-				var radius := rng.randf_range(0.20, 0.45)
-				rocks.append(Transform3D(yaw.scaled(Vector3.ONE * radius), pos))
-				if on_trail:
-					var shape := SphereShape3D.new()
-					shape.radius = radius
-					_add_obstacle(chunk, Transform3D(Basis.IDENTITY, pos), shape)
+				var radius := rng.randf_range(.20,.55)
+				rocks.append(Transform3D(yaw.scaled_local(Vector3(radius,radius*rng.randf_range(.65,1.),radius*rng.randf_range(.8,1.3))),pos-Vector3.UP*.04))
 			1:
 				var axis := yaw.rotated(yaw.x, PI / 2.0)
-				logs.append(Transform3D(axis.scaled_local(Vector3(0.10, 0.70, 0.10)), pos + Vector3.UP * 0.07))
-				if on_trail:
-					var shape := CylinderShape3D.new()
-					shape.radius = 0.10
-					shape.height = 0.70
-					_add_obstacle(chunk, Transform3D(axis, pos + Vector3.UP * 0.07), shape)
+				var width := rng.randf_range(.09,.16)
+				logs.append(Transform3D(axis.scaled_local(Vector3(width,rng.randf_range(.65,1.4),width)),pos+Vector3.UP*width*.65))
 			2:
-				if not on_trail:
-					stems.append(Transform3D(yaw, pos + Vector3.UP * 0.075))
-					caps.append(Transform3D(yaw, pos + Vector3.UP * 0.16))
+				stems.append(Transform3D(yaw,pos+Vector3.UP*.075))
+				caps.append(Transform3D(yaw,pos+Vector3.UP*.16))
 
 	# Dense grass across the meadow, but almost none on the bare gravel trail.
 	for i in range(GRASS_PER_CHUNK):
@@ -1058,7 +1040,7 @@ func _scatter(chunk: Node3D, origin: Vector2, coord: Vector2i, ramp: Ramp) -> vo
 			var local := Vector2(bank_rng.randf_range(0.,63.),bank_rng.randf_range(0.,63.))
 			var world := origin + local
 			var bank := water_distance(world)
-			if bank < .35 or bank > 4.5 or _reserved(world.x,world.y,2.) or _clear_for_jump(world,ramp) or _trail_distance(world.x,world.y) < .18:
+			if not _natural_prop_clear(world) or bank < .35 or bank > 4.5 or _reserved(world.x,world.y,2.) or _clear_for_jump(world,ramp) or _trail_distance(world.x,world.y) < .18:
 				continue
 			var pos := Vector3(local.x,height_at(world.x,world.y),local.y)
 			var yaw := Basis(Vector3.UP,bank_rng.randf_range(0.,TAU))
@@ -1066,7 +1048,7 @@ func _scatter(chunk: Node3D, origin: Vector2, coord: Vector2i, ramp: Ramp) -> vo
 				rocks.append(Transform3D(yaw.scaled(Vector3.ONE*bank_rng.randf_range(.18,.48)),pos))
 			elif bank < 2.5:
 				reeds.append(Transform3D(yaw.scaled(Vector3.ONE*bank_rng.randf_range(.65,1.15)),pos))
-	_add_instances(chunk, _pilot_rock if pilot else _rock, rocks)
+	_add_instances(chunk, _pilot_rock, rocks)
 	_add_instances(chunk, _sandstone, sandstone)
 	_add_instances(chunk, _plants["cactus"], cacti)
 	await _plant_fields(chunk,origin)
@@ -1436,12 +1418,15 @@ func _add_pilot_plants(chunk: Node3D, species: String, poses: Array, pilot: bool
 			far_poses.append_array(groups[i])
 		_add_instances(chunk,_plants[species],far_poses,false,0.,distance)
 
-func _build_pilot_rock() -> ArrayMesh:
+func _natural_prop_clear(p: Vector2) -> bool:
+	return highway_distance(p) > LANE_EDGE + 2.5 and _trail_distance(p.x,p.y) > .23
+
+func _build_pilot_rock(tint: Color = Color("#929da7")) -> ArrayMesh:
 	var source := SphereMesh.new()
 	source.radius = 1.
 	source.height = 1.45
-	source.radial_segments = 12
-	source.rings = 5
+	source.radial_segments = 20
+	source.rings = 10
 	var arrays := source.get_mesh_arrays()
 	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 	for i in vertices.size():
@@ -1454,7 +1439,36 @@ func _build_pilot_rock() -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.create_from(mesh,0)
 	st.generate_normals()
-	st.set_material(_prop_material(Color("#929da7")))
+	var mat := ShaderMaterial.new()
+	mat.shader = preload("res://scripts/natural_props.gdshader")
+	mat.set_shader_parameter("tint",tint)
+	st.set_material(mat)
+	return st.commit()
+
+func _build_natural_log() -> ArrayMesh:
+	var source := CylinderMesh.new()
+	source.height = 1.
+	source.top_radius = .76
+	source.bottom_radius = 1.
+	source.radial_segments = 24
+	source.rings = 5
+	var arrays := source.get_mesh_arrays()
+	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	for i in vertices.size():
+		var v := vertices[i]
+		var angle := atan2(v.z,v.x)
+		var bark := 1. + .07*sin(angle*7.) + .04*cos(angle*11.+v.y*5.)
+		vertices[i] = Vector3(v.x*bark+.06*sin(v.y*5.),v.y+.018*sin(angle*5.)*minf(1.,Vector2(v.x,v.z).length()),v.z*bark)
+	arrays[Mesh.ARRAY_VERTEX] = vertices
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+	var st := SurfaceTool.new()
+	st.create_from(mesh,0)
+	st.generate_normals()
+	var mat := ShaderMaterial.new()
+	mat.shader = preload("res://scripts/natural_props.gdshader")
+	mat.set_shader_parameter("wood",true)
+	st.set_material(mat)
 	return st.commit()
 
 func _add_meadow_carpet(chunk: Node3D, poses: Array) -> void:
