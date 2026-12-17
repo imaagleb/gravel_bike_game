@@ -81,12 +81,20 @@ void fragment(){
  water = mix(water,reflection_color,clamp(.12+fresnel*.88,0.,1.));
  water *= mix(.88,1.10,gust);
  water = mix(water,vec3(.16,.27,.32),fresnel*.12);
- float shore_phase = bank*9.+TIME*(.85+wind*.65)+noise2(world*.65)*2.;
- float crest = pow(max(0.,cos(shore_phase)),12.);
- float shore_mask = (1.-smoothstep(.15,1.8,bank))*smoothstep(.015,.09,bank);
- float broken = smoothstep(.28,.65,noise2(world*2.1+vec2(TIME*.09)));
- float foam = crest*shore_mask*broken*.35;
- water *= 1.-.12*shore_mask*sin(shore_phase);
+ // Two travelling wave trains with slowly varying local envelopes.
+ float shore_group = noise2(world*.12+vec2(TIME*.035,-TIME*.018));
+ float shore_speed = .72+wind*.55;
+ float shore_phase = bank*8.2+TIME*shore_speed+noise2(world*.48)*3.2+sin(TIME*.24+shore_group*6.)*.8;
+ float secondary_phase = bank*13.7+TIME*shore_speed*1.37+noise2(world*.29+vec2(8.))*5.;
+ float crest = pow(max(0.,cos(shore_phase)),mix(7.,19.,shore_group));
+ float secondary = pow(max(0.,cos(secondary_phase)),15.);
+ float shore_mask = (1.-smoothstep(.15,2.2,bank))*smoothstep(.015,.09,bank);
+ float broken = smoothstep(.22,.72,noise2(world*2.1+vec2(TIME*.09)));
+ float pulse = smoothstep(.18,.8,shore_group);
+ float wash = pow(max(0.,cos(shore_phase-.65)),4.)*.18;
+ float foam = (crest*mix(.22,1.,pulse)+secondary*.24+wash)*shore_mask*broken*.40;
+ foam = clamp(foam,0.,.75);
+ water *= 1.-shore_mask*(.085*sin(shore_phase)+.035*sin(secondary_phase))*mix(.5,1.4,pulse);
  water = mix(water,vec3(.69,.80,.77),foam);
  ALBEDO = mix(water,vec3(.76,.83,.77),foam);
  ROUGHNESS = mix(.045,.18,clamp(wind*.28+weather_wet*.35+gust*.25,0.,1.));
