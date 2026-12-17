@@ -996,7 +996,10 @@ func _scatter(chunk: Node3D, origin: Vector2, coord: Vector2i, ramp: Ramp) -> vo
 			continue
 		if i % 13 == 0:
 			flowers.append(Transform3D(yaw, pos))
-		grass.append(Transform3D(yaw.scaled(Vector3.ONE * rng.randf_range(0.8, 1.5)), pos))
+		var base_size := rng.randf_range(0.8, 1.5)
+		var habitat := _grass_habitat(world)
+		if _grass_sample(world) < habitat.x:
+			grass.append(Transform3D(yaw.scaled_local(Vector3(base_size,base_size*habitat.y,base_size)),pos))
 
 	var undergrowth: Array[Transform3D] = []
 	var pilot := (origin + Vector2(32,32)).distance_to(VISUAL_PILOT_CENTER) <= 200.
@@ -1021,12 +1024,13 @@ func _scatter(chunk: Node3D, origin: Vector2, coord: Vector2i, ramp: Ramp) -> vo
 			if surface_at(world.x,world.y) != SURFACE_GRASS or _reserved(world.x,world.y,1.) or _clear_for_jump(world,ramp) or water_distance(world)<1.2 or inland(world)<20.:
 				continue
 			var patch := _color_noise.get_noise_2d(world.x*2.5,world.y*2.5)
-			if patch < -.65:
+			var habitat := _grass_habitat(world)
+			if _grass_sample(world) >= habitat.x:
 				continue
 			var pos := Vector3(local.x,height_at(world.x,world.y)+.015,local.y)
 			var size := detail_rng.randf_range(.85,1.25)
 			var yaw := Basis(Vector3.UP,detail_rng.randf_range(0.,TAU))
-			grass.append(Transform3D(yaw.scaled(Vector3.ONE*size),pos))
+			grass.append(Transform3D(yaw.scaled_local(Vector3(size,size*habitat.y,size)),pos))
 			if i % 97 == 0 and patch > .15:
 				flowers.append(Transform3D(yaw,pos))
 			if i % 11 == 0 and patch > .12:
@@ -1474,6 +1478,20 @@ func _build_natural_log() -> ArrayMesh:
 	mat.set_shader_parameter("wood",true)
 	st.set_material(mat)
 	return st.commit()
+
+# Continuous world-space habitat fields: no chunk-local patch boundaries.
+func _grass_habitat(p: Vector2) -> Vector2:
+	var broad := _color_noise.get_noise_2d(p.x*.62+913.,p.y*.62-407.)
+	var detail := _color_noise.get_noise_2d(p.x*2.8-173.,p.y*2.8+531.)
+	var habitat := broad*.78+detail*.22
+	var cover := smoothstep(-.30,.16,habitat)
+	var height := smoothstep(-.15,.38,habitat)
+	var edge := smoothstep(.135,.23,_trail_distance(p.x,p.y))
+	var sand := sand_weight(p)
+	return Vector2(lerpf(.035,1.,cover)*lerpf(.42,1.,edge)*(1.-sand*.8),lerpf(.30,2.1,height)*lerpf(.55,1.,edge))
+
+func _grass_sample(p: Vector2) -> float:
+	return float(posmod(hash(Vector2i(floori(p.x*100.),floori(p.y*100.))),10007))/10007.
 
 func _add_meadow_carpet(chunk: Node3D, poses: Array) -> void:
 	if _meadow_carpet == null:
