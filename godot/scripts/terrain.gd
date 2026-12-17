@@ -1017,8 +1017,12 @@ func _scatter(chunk: Node3D, origin: Vector2, coord: Vector2i, ramp: Ramp) -> vo
 
 	var undergrowth: Array[Transform3D] = []
 	var pilot := (origin + Vector2(32,32)).distance_to(VISUAL_PILOT_CENTER) <= 200.
+	var canopy := PackedVector2Array()
 	for species in trees:
+		for pose: Transform3D in trees[species]:
+			canopy.append(origin + Vector2(pose.origin.x, pose.origin.z))
 		_add_pilot_plants(chunk, species, trees[species], pilot)
+	chunk.set_meta(&"canopy", canopy)
 	for species in bushes:
 		_add_pilot_plants(chunk, species, bushes[species], pilot)
 	if pilot:
@@ -1136,6 +1140,21 @@ func _add_instances(chunk: Node3D, mesh: Mesh, transforms: Array, cast_shadow: b
 	if not cast_shadow:
 		visual.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	chunk.add_child(visual)
+
+
+func canopy_at(point: Vector2) -> float:
+	# Only read tree positions from completed chunks within earshot.
+	var density := 0.
+	var low := Vector2i(((point - Vector2.ONE * 30.) / CHUNK_SIZE).floor())
+	var high := Vector2i(((point + Vector2.ONE * 30.) / CHUNK_SIZE).floor())
+	for x in range(low.x, high.x + 1):
+		for z in range(low.y, high.y + 1):
+			var chunk := _chunks.get(Vector2i(x, z)) as Node3D
+			if chunk == null or not chunk.has_meta(&"canopy"):
+				continue
+			for tree: Vector2 in chunk.get_meta(&"canopy"):
+				density += 1. - smoothstep(25., 900., point.distance_squared_to(tree))
+	return smoothstep(0., 10., density)
 
 
 func _add_tree_collider(chunk: Node3D, pos: Vector3, tree_scale: float) -> void:

@@ -45,6 +45,7 @@ var view_title: Label
 var _hardware_toggle: Button
 var _hardware_open := false
 var _graphics_panel := Panel.new()
+var _audio_panel := Panel.new()
 var _graphics_controls: Array[OptionButton] = []
 
 
@@ -75,6 +76,7 @@ func _ready() -> void:
 	_text(header, "graveloop.", 100, 25, 28, TEXT, true)
 	_button(header, "Графика", Rect2(315, 20, 145, 48), _toggle_graphics)
 	_hardware_toggle = _button(header, "Устройства", Rect2(475, 20, 180, 48), _toggle_hardware)
+	_button(header, "Звук", Rect2(670, 20, 120, 48), _toggle_audio)
 	hardware_title = _text(ui, "Подключение устройств", 0, 0, 16, TEXT)
 	view_title = _text(ui, "Камера", 0, 0, 14, TEXT)
 	_text(ui, "Выбор карты", 64, 158, 42, TEXT, true)
@@ -138,6 +140,14 @@ func _ready() -> void:
 	view_title.hide()
 	_set_hardware_visibility()
 	_build_graphics()
+	_panel(_audio_panel, Vector2(580, 446))
+	_text(_audio_panel, "Звук", 24, 24, 30, TEXT, true)
+	var sliders := AudioMix.controls()
+	_audio_panel.add_child(sliders)
+	sliders.position = Vector2(24, 82)
+	sliders.size.x = 532
+	_button(_audio_panel, "Готово", Rect2(24, 374, 532, 48), _toggle_audio, true)
+	_audio_panel.hide()
 	_layout()
 	resized.connect(_layout)
 	_sync_status()
@@ -179,6 +189,7 @@ func _layout() -> void:
 	ui.size = size / factor
 	header.size = Vector2(ui.size.x, 88)
 	_graphics_panel.position = (ui.size - _graphics_panel.size) * .5
+	_audio_panel.position = (ui.size - _audio_panel.size) * .5
 	_device.position = Vector2(ui.size.x - 463, 140)
 	hardware_title.position = _device.position - Vector2(0, 28)
 	_cadence_panel.position = _device.position + Vector2(0, 90)
@@ -285,6 +296,8 @@ func _button(parent: Control, title: String, rect: Rect2, action: Callable, prim
 		if state == "disabled": c = Color("343c49")
 		btn.add_theme_stylebox_override(state, _style(c, c, radius))
 	btn.add_theme_stylebox_override("focus", _style(Color.TRANSPARENT, Color("ffffff88"), radius))
+	if action != _quit_game:
+		btn.pressed.connect(AudioMix.click)
 	btn.pressed.connect(action)
 	parent.add_child(btn)
 	return btn
@@ -369,7 +382,7 @@ func _open_account() -> void:
 
 
 func _quit_game() -> void:
-	get_tree().quit()
+	AudioMix.quit_game()
 
 
 func _start_ride(routes := false) -> void:
@@ -399,6 +412,7 @@ func _technical(parent: Control, value: String, x: int, y: int, pixels: int, col
 	return n
 
 func _toggle_hardware() -> void:
+	_audio_panel.hide()
 	_graphics_panel.hide()
 	_hardware_open = not _hardware_open
 	_set_hardware_visibility()
@@ -421,7 +435,16 @@ func _open_map(path: String) -> void:
 		_lbl_hint.show()
 		_lbl_hint.text = "Ошибка загрузки карты: " + error_string(error)
 
+func _toggle_audio() -> void:
+	_graphics_panel.hide()
+	_hardware_open = false
+	_set_hardware_visibility()
+	_audio_panel.visible = not _audio_panel.visible
+	if _audio_panel.visible:
+		ui.move_child(_audio_panel, -1)
+
 func _toggle_graphics() -> void:
+	_audio_panel.hide()
 	_hardware_open = false
 	_set_hardware_visibility()
 	_graphics_panel.visible = not _graphics_panel.visible

@@ -13,6 +13,7 @@ var mats := {}
 var hud: Label
 @export var winter := false
 var loading := true
+var _audio := AudioManager.new()
 
 func center(z: float) -> float:
 	return 12.0 * sin(z * 0.025) + 5.0 * sin(z * 0.051)
@@ -153,6 +154,7 @@ func _ready() -> void:
 	bike.manual_drive = not _trainer_ride
 	add_child(bike)
 	reset_ride()
+	add_child(_audio)
 	loading = false
 
 func build_ground() -> void:
@@ -242,6 +244,7 @@ func _physics_process(delta: float) -> void:
 		reset_ride()
 	var fwd: Vector3 = bike.forward_dir()
 	_weather.advance(delta, bike.global_position, 180.)
+	_audio.update_mountain(delta, bike, bike.position.x - center(bike.position.z), maxf(0., -drive), _weather, winter)
 	_weather.aim(fwd)
 	var target: Vector3 = bike.position-fwd*5.2+Vector3.UP*2.7
 	if cockpit:

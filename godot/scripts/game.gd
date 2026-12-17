@@ -5,7 +5,7 @@ extends Node3D
 const BikeScript := preload("res://scripts/bike.gd")
 const TerrainScript := preload("res://scripts/terrain.gd")
 const Birds := preload("res://scripts/birds.gd")
-var _birds := Birds.new()
+var _birds: Birds
 const RideMap := preload("res://scripts/ride_map.gd")
 const HudScript := preload("res://scripts/hud.gd")
 
@@ -119,8 +119,8 @@ var _route_button: Button
 var _navigate_button: Button
 var _beacons: Array[Node3D] = []
 var _blocked_start := -1
-var _courses := GridContainer.new()
-var _levels := HBoxContainer.new()
+var _courses: GridContainer
+var _levels: HBoxContainer
 var _level_buttons: Array[Button] = []
 var _course_buttons: Array[Button] = []
 var _pause_title: Label
@@ -156,6 +156,7 @@ func _ready() -> void:
 		beacon.visible = false
 		add_child(beacon)
 		_beacons.append(beacon)
+	_birds = Birds.new()
 	add_child(_birds)
 	_birds.advance(0., bike.global_position, bike.forward_dir(), terrain)
 	_setup_camera()
@@ -197,7 +198,15 @@ func _process(delta: float) -> void:
 	_weather.aim(bike.forward_dir())
 	_update_street_lights(delta)
 	hud.update_meter(bike)
-	audio.update(delta, bike.global_position, bike.speed, bike.airborne, _just_jumped, bike.cadence, bike.velocity.y)
+	var brake := Input.get_action_strength("brake")
+	if not _trainer_ride and (terrain.coast.active or not Input.is_action_pressed("balance_mode")):
+		brake = maxf(0., -Input.get_axis("brake", "accelerate") - Input.get_axis("stick_back", "stick_forward"))
+	var rpm: float = bike.cadence
+	# Explicit zero power is useful when FTMS supplies speed without cadence.
+	if _trainer_ride and not Trainer.cadence_active and Trainer.rpm < 0. and Trainer.watts == 0.:
+		rpm = 0.
+	audio.update(delta, bike.global_position, bike.speed, bike.airborne, _just_jumped,
+		rpm, bike.velocity.y, brake, _weather, bike.forward_dir())
 	_just_jumped = false
 
 
@@ -492,7 +501,7 @@ func _setup_pause_menu() -> void:
 	var to_menu := _pause_button("04   В главное меню")
 	to_menu.pressed.connect(_quit_to_menu)
 	box.add_child(to_menu)
-	var quit_btn := _pause_button("05   Выйти из игры")
+	var quit_btn := _pause_button("05   Выйти из игры", false)
 	quit_btn.pressed.connect(_quit_game)
 	box.add_child(quit_btn)
 	_setup_pause_settings()
@@ -589,6 +598,7 @@ func _setup_pause_settings() -> void:
 	ride.name = "Тренажёр"
 	tabs.add_child(ride)
 	_add_speed_setting(ride)
+	tabs.add_child(AudioMix.controls())
 	var back := _pause_button("Назад")
 	back.pressed.connect(_show_pause_settings.bind(false))
 	box.add_child(back)
@@ -656,6 +666,7 @@ func _setup_map() -> void:
 	_map_action(toolbar, "−", _map.change_zoom.bind(-1))
 	_map_action(toolbar, "+", _map.change_zoom.bind(1))
 	_map_action(toolbar, "Назад", _show_map.bind(false))
+	_levels = HBoxContainer.new()
 	layout.add_child(_levels)
 	var level_group := ButtonGroup.new()
 	for i in terrain.coast.GROUPS.size():
@@ -679,6 +690,7 @@ func _setup_map() -> void:
 		tab.pressed.connect(_select_course.bind(terrain.coast.GROUPS[i][0]))
 		_level_buttons.append(tab)
 		_levels.add_child(tab)
+	_courses = GridContainer.new()
 	layout.add_child(_courses)
 	_courses.add_theme_constant_override("h_separation", 6)
 	var group := ButtonGroup.new()
@@ -874,8 +886,10 @@ func _toggle_route() -> void:
 	_toggle_pause()
 
 
-func _pause_button(text: String) -> Button:
+func _pause_button(text: String, sound := true) -> Button:
 	var b := Button.new()
+	if sound:
+		b.pressed.connect(AudioMix.click)
 	b.text = text
 	b.custom_minimum_size = Vector2(0, 48)
 	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
@@ -912,7 +926,8 @@ func _quit_to_menu() -> void:
 
 
 func _quit_game() -> void:
-	get_tree().quit()
+	audio.stop_playback()
+	AudioMix.quit_game()
 
 
 # --- Per-frame logic --------------------------------------------------------
