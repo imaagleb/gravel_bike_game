@@ -99,7 +99,7 @@ func _ready() -> void:
 	_terrain_material.shader = preload("res://scripts/meadow.gdshader")
 	_terrain_material.set_shader_parameter("road_edge",LANE_EDGE)
 	var woodland := Woodland.new()
-	for kind in BIG_TREES + BUSHES + ["flowers","wheat","crop","cactus","reeds","sedge","rushes"]:
+	for kind in BIG_TREES + BUSHES + ["flowers","wheat","crop","cactus","reeds","sedge","rushes","lily","aquatic","bankstone"]:
 		if not _plants.has(kind):
 			_plants[kind] = woodland.build(kind)
 
@@ -895,6 +895,9 @@ func _scatter(chunk: Node3D, origin: Vector2, coord: Vector2i, ramp: Ramp) -> vo
 	var reeds: Array[Transform3D] = []
 	var sedges: Array[Transform3D] = []
 	var rushes: Array[Transform3D] = []
+	var lilies: Array[Transform3D] = []
+	var aquatic: Array[Transform3D] = []
+	var bankstones: Array[Transform3D] = []
 
 	# Jittered grid of many different tree species; kept clear of the spawn and
 	# thinned right next to the path so the trail stays ridable.
@@ -1049,24 +1052,43 @@ func _scatter(chunk: Node3D, origin: Vector2, coord: Vector2i, ramp: Ramp) -> vo
 	_add_pilot_plants(chunk, "flowers", flowers, pilot, false)
 	if pilot and not _pilot_assets.meshes.get("undergrowth", []).is_empty():
 		_add_pilot_plants(chunk,"undergrowth",undergrowth,true,false)
-	if true:
-		var bank_rng := RandomNumberGenerator.new()
-		bank_rng.seed = hash(coord) + 38191
-		for i in range(720):
-			if i % 32 == 0 and _budget_used():
-				await _resume_build
-			var local := Vector2(bank_rng.randf_range(0.,63.),bank_rng.randf_range(0.,63.))
-			var world := origin + local
-			var bank := water_distance(world)
-			if bank < -2.8 or bank > 4.5 or bridge_offset(world).x < 5. or _reserved(world.x,world.y,2.) or _clear_for_jump(world,ramp) or (bank > 0. and _trail_distance(world.x,world.y) < .18):
-				continue
-			var pos := Vector3(local.x,height_at(world.x,world.y),local.y)
-			var yaw := Basis(Vector3.UP,bank_rng.randf_range(0.,TAU))
-			if bank_rng.randf() < .65:
-				var radius := bank_rng.randf_range(.12,.55)
-				rocks.append(Transform3D(yaw.scaled_local(Vector3(radius,radius*.55,radius*1.3)),pos-Vector3.UP*.03))
-			elif bank < 2.5 and _color_noise.get_noise_2d(world.x*1.7+240.,world.y*1.7) > .12:
-				sedges.append(Transform3D(yaw.scaled(Vector3.ONE*bank_rng.randf_range(.65,1.15)),pos))
+	var bank_rng := RandomNumberGenerator.new()
+	bank_rng.seed = hash(coord) + 38191
+	for i in range(1100):
+		if i % 32 == 0 and _budget_used():
+			await _resume_build
+		var local := Vector2(bank_rng.randf_range(0.,63.),bank_rng.randf_range(0.,63.))
+		var world := origin + local
+		var bank := water_distance(world)
+		if bank < -5. or bank > 4.5 or on_bridge(world) or _clear_for_jump(world,ramp):
+			continue
+		if bank > 0. and (highway_distance(world)<5. or _trail_distance(world.x,world.y)<.18):
+			continue
+		var ground := height_at(world.x,world.y)
+		var level := _water_level(inland(world))
+		var depth := level-ground
+		var pos := Vector3(local.x,ground,local.y)
+		var yaw := Basis(Vector3.UP,bank_rng.randf_range(0.,TAU))
+		var patch := _color_noise.get_noise_2d(world.x*2.,world.y*2.)
+		if patch > -.15 and bank_rng.randf() < .38:
+			var radius := bank_rng.randf_range(.15,.85)
+			bankstones.append(Transform3D(yaw.scaled_local(Vector3(radius,radius*.65,radius*1.25)),pos))
+		elif depth > .12 and depth < 1.5 and bank < -.3:
+			if patch > .05 and i % 3 == 0:
+				lilies.append(Transform3D(yaw.scaled(Vector3.ONE*bank_rng.randf_range(.65,1.3)),Vector3(local.x,level+.035,local.y)))
+			elif patch > -.1:
+				aquatic.append(Transform3D(yaw.scaled(Vector3.ONE*minf(depth*.7,.8)),pos))
+		elif depth < .25 and bank < 3.5 and patch > -.05:
+			var pose := Transform3D(yaw.scaled(Vector3.ONE*bank_rng.randf_range(.65,1.25)),pos)
+			if bank > 1.2:
+				sedges.append(pose)
+			elif i % 7 == 0:
+				rushes.append(pose)
+			else:
+				reeds.append(pose)
+	_add_instances(chunk,_plants["lily"],lilies,false,90.)
+	_add_instances(chunk,_plants["aquatic"],aquatic,false,65.)
+	_add_instances(chunk,_plants["bankstone"],bankstones,true,120.)
 	_add_instances(chunk, _pilot_rock, rocks)
 	_add_instances(chunk, _sandstone, sandstone)
 	_add_instances(chunk, _plants["cactus"], cacti)
