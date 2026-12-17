@@ -36,6 +36,7 @@ uniform float cloud_speed : hint_range(0.0, 0.05) = 0.0025;
 uniform float cloud_coverage : hint_range(0.0, 1.0) = 0.46;
 uniform float cloud_softness : hint_range(0.01, 1.0) = 0.25;
 uniform float sun_disc_size : hint_range(0.0, 0.1) = 0.02;
+uniform float night_amount = 0.0;
 uniform float sun_glow : hint_range(0.0, 2.0) = 0.8;
 
 void sky() {
@@ -66,9 +67,12 @@ void sky() {
 	float disc = smoothstep(cos(sun_disc_size), cos(sun_disc_size * 0.25), d);
 	float glow = pow(d, 32.0) * sun_glow + pow(d, 256.0) * 0.6;
 	float sun_on = LIGHT0_ENABLED ? 1.0 : 0.0;
-	vec3 sun_tint = LIGHT0_COLOR * max(LIGHT0_ENERGY, 1.0) * sun_on;
+	vec3 sun_tint = LIGHT0_COLOR * LIGHT0_ENERGY * sun_on;
 	float occl = mix(1.0, 0.30, clouds);                    // clouds dim the sun
 
+	vec3 cell = floor(EYEDIR * 420.0);
+	float star = step(.9985, fract(sin(dot(cell, vec3(12.9898, 78.233, 37.719))) * 43758.5453));
+	base += vec3(star * night_amount * smoothstep(.05, .25, up) * .65);
 	COLOR = mix(base, cloud_col, clouds) + (disc + glow) * sun_tint * occl;
 }
 """
@@ -181,7 +185,8 @@ func _process(delta: float) -> void:
 	terrain.update_chunks(bike.global_position)
 	_birds.advance(delta, bike.global_position, bike.forward_dir(), terrain)
 	var alpine_view := smoothstep(850.,1230.,bike.global_position.x)
-	_ride_env.fog_depth_end = lerpf(102.,245.,alpine_view)
+	_weather.advance(delta, bike.global_position, lerpf(102.,245.,alpine_view))
+	_weather.aim(bike.forward_dir())
 	hud.update_meter(bike)
 	audio.update(delta, bike.global_position, bike.speed, bike.airborne, _just_jumped, bike.cadence, bike.velocity.y)
 	_just_jumped = false
@@ -303,6 +308,7 @@ func _add_key(name: String, keycode: int) -> void:
 
 # --- World ------------------------------------------------------------------
 var _ride_env: Environment
+var _weather: Node
 
 func _setup_world() -> void:
 	var env := Environment.new()
@@ -337,6 +343,9 @@ func _setup_world() -> void:
 	sun.light_energy = .72
 	sun.light_color = Color(1.0, 0.97, 0.90)
 	add_child(sun)
+	_weather = preload("res://scripts/dynamic_weather.gd").new()
+	add_child(_weather)
+	_weather.setup(env, sun, sky.sky_material)
 
 
 # Builds a procedural sky material: blue gradient + drifting noise clouds + sun.
