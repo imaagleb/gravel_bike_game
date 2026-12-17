@@ -52,6 +52,12 @@ func _resize_mini() -> void:
 	var side := clampf(viewport.y * .265, 116., 224.)
 	size = Vector2.ONE * side
 	position = Vector2(viewport.x - side - 18., 18.)
+	if not material:
+		var mask := ShaderMaterial.new()
+		mask.shader = preload("res://scripts/minimap_circle.gdshader")
+		material = mask
+	(material as ShaderMaterial).set_shader_parameter("diameter",side)
+	queue_redraw()
 
 
 func _player() -> Vector2:
@@ -361,7 +367,18 @@ func _draw() -> void:
 	var arrow := PackedVector2Array()
 	for p in [Vector2(0,-12), Vector2(8,8),Vector2(0,5),Vector2(-8,8)]:
 		arrow.append(here + p.rotated(-bike.rotation.y))
-	draw_colored_polygon(arrow,LIME)
+	draw_colored_polygon(arrow,LIME if full else Color("#487fff"))
+	if not full:
+		draw_arc(size*.5,size.x*.5-2.,0.,TAU,96,INK,4.,true)
+		draw_arc(size*.5,size.x*.5-4.,0.,TAU,96,Color("#487fff"),1.,true)
+		draw_circle(Vector2(size.x*.5,18.),12.,INK)
+		draw_string(ThemeDB.fallback_font,Vector2(size.x*.5-5.,23.),"С",HORIZONTAL_ALIGNMENT_LEFT,-1,14,Color.WHITE)
+		var bar := 20.*scale_px
+		var x := (size.x-bar)*.5
+		draw_rect(Rect2(x-8.,size.y-36.,bar+16.,25.),INK)
+		draw_line(Vector2(x,size.y-15.),Vector2(x+bar,size.y-15.),Color.WHITE,2.)
+		draw_string(ThemeDB.fallback_font,Vector2(size.x*.5-14.,size.y-20.),"20 м",HORIZONTAL_ALIGNMENT_LEFT,-1,12)
+		return
 	draw_rect(Rect2(Vector2.ZERO,size),INK,false,5.)
 	draw_circle(Vector2(size.x-19,19),13,INK)
 	draw_string(ThemeDB.fallback_font,Vector2(size.x-24,24),"С",HORIZONTAL_ALIGNMENT_LEFT,-1,14,Color.WHITE)
@@ -381,10 +398,10 @@ func _draw_starts(here: Vector2) -> void:
 		var target := i == course.waypoint
 		if not full and course.waypoint >= 0 and not target:
 			continue
-		if not bounds.has_point(p):
+		if not bounds.has_point(p) or (not full and p.distance_to(size*.5)>size.x*.5-14.):
 			if not full and target:
 				var v := (p - here).normalized()
-				var tip := here + v * (size.x * .5 - 14.) / maxf(absf(v.x), absf(v.y))
+				var tip := here + v * (size.x * .5 - 16.)
 				var side := v.orthogonal() * 7.
 				draw_circle(tip, 12., INK)
 				draw_colored_polygon(PackedVector2Array([tip + v*9., tip - v*6. + side, tip - v*6. - side]), tint)
