@@ -48,3 +48,10 @@ enabled=PackedStringArray("res://addons/godot_ai/plugin.cfg")
 [physics]
 
 common/physics_interpolation=true
+
+[shader_globals]
+
+weather_wind={
+"type": "vec3",
+"value": Vector3(1, 0.35, 0.45)
+}

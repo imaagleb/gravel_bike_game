@@ -6,6 +6,7 @@ uniform bool has_normal = false;
 uniform bool vertex_color = false;
 uniform vec4 tint : source_color = vec4(1.0);
 uniform float plant_height = 1.0;
+global uniform vec3 weather_wind;
 uniform float bend = 0.08;
 uniform float cutoff = 0.5;
 uniform bool cutout = false;
@@ -15,9 +16,9 @@ void vertex() {
 	float h = clamp(VERTEX.y / plant_height, 0.0, 1.0);
 	float phase = dot(origin.xz, vec2(0.13, 0.09));
 	float gust = sin(TIME * 1.4 + phase) * 0.65 + sin(TIME * 2.7 + phase * 1.7) * 0.25;
-	vec3 wind = normalize(vec3(1.0, 0.0, 0.45));
+	vec3 wind = normalize(vec3(weather_wind.x, 0.0, weather_wind.z));
 	vec3 local_wind = normalize(inverse(mat3(MODEL_MATRIX)) * wind);
-	VERTEX += local_wind * gust * bend * h * h;
+	VERTEX += local_wind * gust * bend * h * h * weather_wind.y;
 }
 void fragment() {
 	vec4 c = texture(albedo_tex, UV) * tint;

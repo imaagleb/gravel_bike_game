@@ -7,6 +7,9 @@ var winter := false
 var weather := 0
 var remaining := 150.0
 var wet := 0.0
+var wind_strength := .35
+var wind_angle := .42
+var target_wind_angle := .42
 var cloud := 0.0
 var mist := 0.0
 var env: Environment
@@ -58,10 +61,17 @@ func advance(delta: float, pos: Vector3, normal_visibility: float) -> void:
 	if remaining <= 0.:
 		weather = (weather + rng.randi_range(1,3)) % WEATHER_NAMES.size()
 		remaining = rng.randf_range(100.,240.)
+		target_wind_angle = rng.randf_range(-PI,PI)
 	var blend := 1. - exp(-delta / 12.)
 	cloud = lerpf(cloud, [0.,.85,.65,1.][weather], blend)
 	mist = lerpf(mist, [0.,.12,1.,.55][weather], blend)
 	wet = lerpf(wet, 1. if weather == 3 else 0., blend)
+	wind_strength = lerpf(wind_strength, [.35,.85,.18,1.8][weather], blend)
+	wind_angle = lerp_angle(wind_angle,target_wind_angle,blend)
+	var direction := Vector3(cos(wind_angle),0.,sin(wind_angle))
+	RenderingServer.global_shader_parameter_set("weather_wind",Vector3(direction.x,wind_strength,direction.z))
+	var particles := rain.process_material as ParticleProcessMaterial
+	particles.direction = (Vector3.DOWN + direction * wind_strength * .24).normalized()
 	var elevation := sin((hour - 6.) * TAU / 24.)
 	var day := smoothstep(-.14,.20,elevation)
 	var twilight := (1. - smoothstep(.04,.40,absf(elevation))) * smoothstep(-.22,-.03,elevation)

@@ -1067,10 +1067,11 @@ func _add_instances(chunk: Node3D, mesh: Mesh, transforms: Array, cast_shadow: b
 	if near_range > 0.:
 		visual.visibility_range_begin = near_range
 		visual.visibility_range_begin_margin = 8.
+		visual.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 	if detail_range > 0.:
 		visual.visibility_range_end = detail_range
-		visual.visibility_range_end_margin = 12.
-		visual.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
+		visual.visibility_range_end_margin = 8.
+		visual.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 	if not cast_shadow:
 		visual.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	chunk.add_child(visual)
