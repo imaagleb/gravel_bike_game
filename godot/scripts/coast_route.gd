@@ -32,6 +32,11 @@ const TrainingLoop := preload("res://scripts/training_loop.gd")
 var tracks := {}
 var _cells := {}
 var _profiles := {}
+var _profile_index := -1
+var _sample_index := 1
+var _gain := 0.
+var _peak := 0.
+var _last_height := 0.
 var selected := 0
 var duration := 1800.
 var title := "Вдоль моря"
@@ -95,19 +100,28 @@ func level(index := -1) -> int:
 
 
 func profile() -> Vector2:
-	if not _profiles.has(selected):
-		var gain := 0.
-		var peak := 0.
-		var last: float = _world.riding_height(points[0].x, points[0].y)
-		for i in range(1, ceili(length / 2.) + 1):
-			var d := minf(2. * i, length)
-			var p := at(d)
-			var h: float = _world.riding_height(p.x, p.y)
-			gain += maxf(0., h - last)
-			last = h
-			var f := (at(d+2.) - at(d-2.)).normalized()
-			peak = maxf(peak, absf(_world.gradient_along(p.x, p.y, f.x, f.y)))
-		_profiles[selected] = Vector2(gain, peak * 100.)
+	if _profiles.has(selected):
+		return _profiles[selected]
+	# Keep the original two-metre sampling interval, spread across frames.
+	var deadline := Time.get_ticks_usec() + 2000
+	if _profile_index != selected:
+		_profile_index = selected
+		_sample_index = 1
+		_gain = 0.
+		_peak = 0.
+		_last_height = _world.riding_height(points[0].x, points[0].y)
+	while _sample_index <= ceili(length / 2.):
+		if Time.get_ticks_usec() >= deadline:
+			return Vector2.INF
+		var d := minf(2. * _sample_index, length)
+		var p := at(d)
+		var h: float = _world.riding_height(p.x, p.y)
+		_gain += maxf(0., h - _last_height)
+		_last_height = h
+		var f := (at(d+2.) - at(d-2.)).normalized()
+		_peak = maxf(_peak, absf(_world.gradient_along(p.x, p.y, f.x, f.y)))
+		_sample_index += 1
+	_profiles[selected] = Vector2(_gain, _peak * 100.)
 	return _profiles[selected]
 
 

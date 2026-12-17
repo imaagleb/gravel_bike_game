@@ -105,6 +105,7 @@ var _paused := false
 var _pause_menu: CanvasLayer
 var _pause_buttons: CenterContainer
 var _map_panel: Control
+var _profile_pending := false
 var _map_button: Button
 var _map: RideMap
 var _mini: RideMap
@@ -179,6 +180,8 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	if _paused:
+		if _profile_pending and _map_panel.visible and not terrain.coast.active:
+			_update_profile()
 		return
 	_update_udp(delta)
 	_check_reset()
@@ -656,15 +659,24 @@ func _select_course(index: int) -> void:
 		_course_buttons[i].visible = i in course.GROUPS[level]
 	_fit_course_columns()
 	_course_buttons[course.selected].button_pressed = true
-	var stats: Vector2 = course.profile()
-	_route_button.text = "▶ Старт · %d мин · Круг %.2f км · Набор %.0f м · Уклон до %.1f %% · A / Enter" % [
-		course.duration / 60., course.length / 1000., stats.x, stats.y]
+	_profile_pending = true
+	_route_button.text = "▶ Старт · %d мин · Круг %.2f км · Расчёт профиля… · A / Enter" % [
+		course.duration / 60., course.length / 1000.]
 	_map.overview()
 	if course.tracks.has(course.selected):
 		_map.center = course.tracks[course.selected].center
 		_map.zoom = 2
 	elif course.selected != 0:
 		_map.zoom = 1
+
+
+func _update_profile() -> void:
+	var course = terrain.coast
+	var stats: Vector2 = course.profile()
+	if stats.is_finite():
+		_profile_pending = false
+		_route_button.text = "▶ Старт · %d мин · Круг %.2f км · Набор %.0f м · Уклон до %.1f %% · A / Enter" % [
+			course.duration / 60., course.length / 1000., stats.x, stats.y]
 
 
 func _show_map(open: bool) -> void:
