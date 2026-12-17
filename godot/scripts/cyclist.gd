@@ -17,6 +17,7 @@ var wheels: Array[Node3D] = []
 var bones := {}
 var transforms := {}
 var materials := {}
+var cockpit := false
 
 
 func _ready() -> void:
@@ -185,7 +186,10 @@ func _limbs(side: int) -> void:
 	_oval(forearm, Vector3.ZERO, Vector3(.045, .045, .045), SKIN)
 	_band(forearm, 0, .07, .044, .049, SKIN)
 	_band(forearm, .07, .294, .049, .029, SKIN)
-	_oval(forearm, Vector3.UP * .3, Vector3(.046, .066, .051), INK)
+	_oval(forearm, Vector3.UP * .3, Vector3(.038, .052, .043), INK)
+	# Glove and thumb wrap around the existing hood contact point.
+	_oval(forearm, Vector3(-.027 * side, .306, .018), Vector3(.017, .032, .019), INK)
+	_oval(forearm, Vector3(0, .267, 0), Vector3(.031, .017, .031), DARK)
 	var thigh := _bone("Thigh" + s, "Hips")
 	_band(thigh, 0, .255, .09, .081, INK, 1.15)
 	_band(thigh, .255, .277, .081, .079, JADE, 1.15)
@@ -219,8 +223,11 @@ func _place(key: String, origin: Vector3, basis := Basis.IDENTITY) -> void:
 
 
 func _joint(a: Vector3, b: Vector3, pole: Vector3, upper: float, lower: float) -> Vector3:
-	var d := a.distance_to(b)
-	var axis := (b - a) / d
+	var distance := a.distance_to(b)
+	if distance < .0001:
+		return a + pole.normalized() * upper
+	var axis := (b - a) / distance
+	var d := clampf(distance, absf(upper - lower) + .0001, upper + lower - .0001)
 	var along := (upper * upper - lower * lower + d * d) / (2 * d)
 	return a + axis * along + pole.slide(axis).normalized() * sqrt(maxf(0, upper * upper - along * along))
 
@@ -269,12 +276,15 @@ func roll(angle: float) -> void:
 
 
 func set_cockpit(enabled: bool) -> void:
+	cockpit = enabled
 	for attachment in rig.get_children():
 		var bone := rig.get_bone_name(attachment.bone_idx)
 		if bone.begins_with("Crank") or bone.begins_with("Pedal"):
 			continue
+		var is_arm := bone.begins_with("Arm") or bone.begins_with("Forearm")
+		var hide_body := enabled and not is_arm
 		for part in attachment.get_children():
 			if part is MeshInstance3D:
-				part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY if enabled else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+				part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY if hide_body else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 			for detail in part.get_children():
-				detail.visible = not enabled
+				detail.visible = not hide_body

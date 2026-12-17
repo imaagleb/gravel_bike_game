@@ -819,7 +819,7 @@ func _select_view(index: int) -> void:
 	_cam_yaw = PI * .5 if index == 3 else 0.
 	_cam_pitch = PITCHES[index]
 	cam.fov = 85. if index == COCKPIT else 64.
-	cam.near = .1 if index == COCKPIT else .05
+	cam.near = .035 if index == COCKPIT else .05
 	bike._model.set_cockpit(index == COCKPIT)
 	_update_camera(1.)
 	cam.reset_physics_interpolation()
@@ -832,13 +832,14 @@ func _update_camera(delta: float) -> void:
 		_trick_camera = outside
 		bike._model.set_cockpit(not outside)
 		cam.fov = 64. if outside else 85.
+		cam.near = .05 if outside else .035
 		delta = 1.
 	if _view == COCKPIT and not outside:
 		# Keep the horizon level and the eyes centred over the bar on cross-slopes.
-		cam.global_position = bike._model.to_global(Vector3(0, 1.47, .215))
+		cam.global_position = bike._model.to_global(Vector3(0, 1.49, .16))
 		cam.global_position -= bike.global_basis.x * (.09 * sin(-bike.rotation.z))
 		var direction: Vector3 = bike.forward_dir()
-		direction.y = -tan(clampf(bike.rotation.x + .28 + bike.balance_pitch * .45, -.52, .94))
+		direction.y = -tan(clampf(bike.rotation.x + .40 + bike.balance_pitch * .45, -.52, .94))
 		cam.look_at(cam.global_position + direction, Vector3.UP)
 		if cut:
 			cam.reset_physics_interpolation()
