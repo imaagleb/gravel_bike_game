@@ -1,12 +1,18 @@
 extends Node3D
-# Standalone art benchmark. No changes to the production island.
+# Independent Alpine Coast map; Original Island remains unchanged.
+const MAP_LENGTH := 1200.0
 const Bike = preload("res://scripts/bike.gd")
 var rng := RandomNumberGenerator.new()
-var bike: CharacterBody3D
+var bike
+var cockpit := false
+var _trainer_ride := false
+const MENU_SCENE := "res://scenes/menu.tscn"
 var camera: Camera3D
 var speed := 0.0
 var mats := {}
 var hud: Label
+@export var winter := false
+var loading := true
 
 func center(z: float) -> float:
 	return 12.0 * sin(z * 0.025) + 5.0 * sin(z * 0.051)
@@ -44,8 +50,28 @@ func box_at(p: Vector3, size: Vector3, mat: Material) -> MeshInstance3D:
 	return mesh_at(m, p, mat)
 
 func _ready() -> void:
+	_setup_input_map()
+	camera = Camera3D.new()
+	add_child(camera)
+	camera.position = Vector3(0,14,-8)
+	camera.look_at(Vector3(0,9,10))
+	camera.current = true
+	camera.fov = 72
+	var layer := CanvasLayer.new()
+	add_child(layer)
+	hud = Label.new()
+	layer.add_child(hud)
+	hud.position = Vector2(24,24)
+	hud.add_theme_font_size_override("font_size",20)
+	hud.text = "Loading map..."
+	await get_tree().process_frame
+	_trainer_ride = Trainer.active
 	rng.seed = 4201
 	mats = {"grass":material(Color("#78954b")), "wood":material(Color("#795339")), "pine":material(Color("#31563b")), "pine_light":material(Color("#477447")), "stone":material(Color("#87909a")), "flower":material(Color("#f4cf58"))}
+	if winter:
+		mats["grass"] = material(Color("#e1e9ef"))
+		mats["pine_light"] = material(Color("#c5d5dc"))
+		mats["flower"] = material(Color("#c6d6e0"))
 	var env := Environment.new()
 	var sky := Sky.new()
 	var sky_mat := ProceduralSkyMaterial.new()
@@ -60,6 +86,9 @@ func _ready() -> void:
 	env.fog_enabled = true
 	env.fog_light_color = Color("#a8c9e6")
 	env.fog_density = 0.0015
+	env.fog_mode = Environment.FOG_MODE_DEPTH
+	env.fog_sky_affect = 0.0
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	var world := WorldEnvironment.new()
 	world.environment = env
 	add_child(world)
@@ -70,26 +99,33 @@ func _ready() -> void:
 	sun.light_energy = 1.4
 	sun.shadow_enabled = true
 	sun.directional_shadow_max_distance = 110
-	build_ground()
-	var water := material(Color("#216db2"))
-	water.roughness = 0.28
-	box_at(Vector3(290,-0.5,150),Vector3(550,1,1000),water)
-	for i in range(14):
+	_ride_env = env
+	_weather = preload("res://scripts/dynamic_weather.gd").new()
+	add_child(_weather)
+	_weather.winter = winter
+	_weather.setup(env, sun, sky_mat)
+	await build_ground()
+	build_ocean()
+	for i in range(26):
 		var z := float(i) * 55.0 - 100.0
 		var h := rng.randf_range(45,105)
 		var x := rng.randf_range(-220,-130)
 		cone(Vector3(x,h*0.5,z),rng.randf_range(45,85),h,mats.stone,6)
 		cone(Vector3(x,h*0.86,z),18,h*0.28,material(Color("#edf2fa")),6)
-	for i in range(220):
-		var z := rng.randf_range(-25,340)
+	for i in range(520):
+		if i % 40 == 0:
+			await get_tree().process_frame
+		var z := rng.randf_range(-25,MAP_LENGTH+40.)
 		var x := center(z) + rng.randf_range(-65,-7)
 		tree(x,z,rng.randf_range(0.65,1.5))
-	for i in range(65):
-		var z := rng.randf_range(-15,325)
+	for i in range(150):
+		var z := rng.randf_range(-15,MAP_LENGTH+25.)
 		var x := center(z) + rng.randf_range(7,22)
 		tree(x,z,rng.randf_range(0.5,1.1))
-	for i in range(150):
-		var z := rng.randf_range(0,300)
+	for i in range(400):
+		if i % 40 == 0:
+			await get_tree().process_frame
+		var z := rng.randf_range(0,MAP_LENGTH)
 		var x := center(z) + rng.randf_range(3.2,9.0) * (-1.0 if i%2 == 0 else 1.0)
 		var r := rng.randf_range(0.12,0.65)
 		var rock := SphereMesh.new()
@@ -98,12 +134,12 @@ func _ready() -> void:
 		rock.radial_segments = 5
 		rock.rings = 2
 		mesh_at(rock,Vector3(x,height_at(x,z),z),mats.stone)
-	for i in range(100):
+	for i in range(400):
 		var z := float(i)*3.0
 		var x := center(z)+4.2
 		var p := Vector3(x,height_at(x,z)+0.55,z)
 		box_at(p,Vector3(0.16,1.1,0.16),mats.wood)
-		if i < 99:
+		if i < 399:
 			var nz := z+3.0
 			var nx := center(nz)+4.2
 			var q := Vector3(nx,height_at(nx,nz)+0.8,nz)
@@ -112,22 +148,16 @@ func _ready() -> void:
 			rail.look_at(q)
 	build_verge()
 	bike = Bike.new()
+	bike.alpine_style = true
 	bike.ground_height = height_at
-	bike.manual_drive = true
+	bike.manual_drive = not _trainer_ride
 	add_child(bike)
 	reset_ride()
-	camera = Camera3D.new()
-	add_child(camera)
-	camera.current = true
-	camera.fov = 72
-	var layer := CanvasLayer.new()
-	add_child(layer)
-	hud = Label.new()
-	layer.add_child(hud)
-	hud.position = Vector2(24,24)
-	hud.add_theme_font_size_override("font_size",20)
+	loading = false
 
 func build_ground() -> void:
+	var grass_surface := ShaderMaterial.new()
+	grass_surface.shader = preload("res://visual_benchmark/alpine_grass.gdshader")
 	var road := ShaderMaterial.new()
 	road.shader = preload("res://visual_benchmark/gravel.gdshader")
 	for band in range(3):
@@ -136,18 +166,20 @@ func build_ground() -> void:
 		var left: float = [-100.0,-3.0,3.0][band]
 		var right: float = [-3.0,3.0,65.0][band]
 		var cols := 6 if band == 1 else 30
-		for j in range(190):
+		for j in range(640):
+			if j % 64 == 0:
+				await get_tree().process_frame
 			var z := -40.0 + j*2.0
 			for i in range(cols):
 				var a := lerpf(left,right,float(i)/cols)
 				var b := lerpf(left,right,float(i+1)/cols)
-				for v in [Vector2(a,z),Vector2(b,z+2),Vector2(b,z),Vector2(a,z),Vector2(a,z+2),Vector2(b,z+2)]:
+				for v in [Vector2(a,z),Vector2(b,z),Vector2(b,z+2),Vector2(a,z),Vector2(b,z+2),Vector2(a,z+2)]:
 					var x: float = center(v.y)+v.x
 					st.set_uv(Vector2(x,v.y))
 					st.add_vertex(Vector3(x,height_at(x,v.y),v.y))
 		st.generate_normals()
 		var mesh := st.commit()
-		var n := mesh_at(mesh,Vector3.ZERO,road if band==1 else mats.grass)
+		var n := mesh_at(mesh,Vector3.ZERO,(mats["grass"] if winter else road) if band==1 else (mats["grass"] if winter else grass_surface))
 		n.create_trimesh_collision()
 
 func tree(x: float,z: float,s: float) -> void:
@@ -168,18 +200,18 @@ func build_verge() -> void:
 	var blade := PrismMesh.new()
 	blade.size = Vector3(0.13,0.38,0.13)
 	mm.mesh = blade
-	mm.instance_count = 3600
+	mm.instance_count = 10000
 	for i in range(mm.instance_count):
-		var z := rng.randf_range(-10,315)
+		var z := rng.randf_range(-10,MAP_LENGTH+15.)
 		var x := center(z)+rng.randf_range(3.05,8.0)*(-1.0 if i%2==0 else 1.0)
 		var s := rng.randf_range(0.5,1.4)
 		mm.set_instance_transform(i,Transform3D(Basis(Vector3.UP,rng.randf_range(0,TAU)).scaled(Vector3.ONE*s),Vector3(x,height_at(x,z)+0.15*s,z)))
 	var n := MultiMeshInstance3D.new()
 	n.multimesh = mm
-	n.material_override = material(Color("#91aa4b"))
+	n.material_override = material(Color("#dbe5ed") if winter else Color("#91aa4b"))
 	add_child(n)
 	for i in range(100):
-		var z := rng.randf_range(0,300)
+		var z := rng.randf_range(0,MAP_LENGTH)
 		var x := center(z)+rng.randf_range(3.4,6.0)*(-1.0 if i%2==0 else 1.0)
 		cone(Vector3(x,height_at(x,z)+0.23,z),0.09,0.12,mats.flower,5)
 
@@ -190,18 +222,148 @@ func reset_ride() -> void:
 	bike.velocity = Vector3.ZERO
 	bike.airborne = false
 	speed = 0.0
+	bike.speed = 0.0
 
 func _physics_process(delta: float) -> void:
-	if not is_instance_valid(bike):
+	if loading or not is_instance_valid(bike):
 		return
-	var throttle := Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP)
-	var brake := Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN)
-	speed = move_toward(speed, 0.0 if brake else (10.0 if throttle else 0.0),delta*(8.0 if brake else 2.0))
-	bike.speed = speed
-	if Input.is_physical_key_pressed(KEY_R) or bike.position.z > 300 or bike.position.z < -30 or absf(bike.position.x-center(bike.position.z)) > 30:
+	var drive := Input.get_axis("brake", "accelerate")
+	if not Input.is_action_pressed("balance_mode"):
+		drive = clampf(drive + Input.get_axis("stick_back", "stick_forward"), -1., 1.)
+	if _trainer_ride:
+		bike.cadence = Trainer.pedal_rpm()
+		if not bike.airborne:
+			bike.speed = Trainer.speed_mps() if Trainer.status == "connected" and Trainer.has_speed() else 0.
+	elif not bike.airborne:
+		bike.speed = clampf(bike.speed + delta * (drive * 3. - .18), 0., 18.)
+		bike.cadence = minf(105., bike.speed * 12.) if drive > 0. else 0.
+	speed = bike.speed
+	if Input.is_physical_key_pressed(KEY_R) or bike.position.z > MAP_LENGTH+25. or bike.position.z < -30 or absf(bike.position.x-center(bike.position.z)) > 30:
 		reset_ride()
 	var fwd: Vector3 = bike.forward_dir()
+	_weather.advance(delta, bike.global_position, 180.)
+	_weather.aim(fwd)
 	var target: Vector3 = bike.position-fwd*5.2+Vector3.UP*2.7
-	camera.position = camera.position.lerp(target,1.0-exp(-8.0*delta))
-	camera.look_at(bike.position+fwd*7.0+Vector3.UP*1.2)
-	hud.text = "ALPINE COAST / VISUAL BENCHMARK 01\n%02d KM/H  |  W/S DRIVE  A/D STEER  R RESET" % roundi(speed*3.6)
+	if cockpit:
+		camera.global_position = bike._model.to_global(Vector3(0,1.49,.16))
+		var basis: Basis = bike._model.global_basis.orthonormalized()
+		camera.look_at(camera.global_position + basis * Vector3(0,-.39,.92), basis.y)
+	else:
+		camera.position = camera.position.lerp(target,1.0-exp(-8.0*delta))
+		camera.look_at(bike.position+fwd*7.0+Vector3.UP*1.2)
+	hud.text = ("%s / 1.2 KM\n%02d KM/H  |  C CAMERA  R RESET  ESC MENU" % ["FROSTLAND" if winter else "ALPINE COAST", roundi(speed*3.6)])
+
+const VIEWS := ["Chase", "Cockpit"]
+func _setup_input_map() -> void:
+	# InputMap survives scene changes, so remove bindings from the previous ride.
+	for action in ["steer_left", "steer_right", "stick_forward", "stick_back",
+			"balance_mode", "accelerate", "brake", "lean_forward", "lean_back", "jump"]:
+		_ensure_action(action)
+		InputMap.action_erase_events(action)
+	_add_joy_button("ui_accept", JOY_BUTTON_A)
+	_add_joy_button("ui_cancel", JOY_BUTTON_B)
+	_add_joy_button("ui_up", JOY_BUTTON_DPAD_UP)
+	_add_joy_button("ui_down", JOY_BUTTON_DPAD_DOWN)
+	_add_joy_button("ui_left", JOY_BUTTON_DPAD_LEFT)
+	_add_joy_button("ui_right", JOY_BUTTON_DPAD_RIGHT)
+	if RideControls.mode == RideControls.Mode.GAMEPAD:
+		_add_joy_motion("steer_left", JOY_AXIS_RIGHT_X, -1.0)
+		_add_joy_motion("steer_right", JOY_AXIS_RIGHT_X, 1.0)
+		_add_joy_motion("stick_forward", JOY_AXIS_LEFT_Y, -1.0)
+		_add_joy_motion("stick_back", JOY_AXIS_LEFT_Y, 1.0)
+		_add_joy_button("balance_mode", JOY_BUTTON_LEFT_SHOULDER)
+		_add_joy_button("jump", JOY_BUTTON_X)
+		_add_joy_button("brake", JOY_BUTTON_B)
+	else:
+		if RideControls.mode == RideControls.Mode.KEYBOARD:
+			_add_key("steer_left", KEY_A)
+			_add_key("steer_right", KEY_D)
+		_add_key("accelerate", KEY_UP)
+		_add_key("brake", KEY_DOWN)
+		_add_key("lean_forward", KEY_W)
+		_add_key("lean_back", KEY_S)
+		_add_key("jump", KEY_SPACE)
+	_add_joy_motion("map_left", JOY_AXIS_LEFT_X, -1.)
+	_add_joy_motion("map_right", JOY_AXIS_LEFT_X, 1.)
+	_add_joy_motion("map_up", JOY_AXIS_LEFT_Y, -1.)
+	_add_joy_motion("map_down", JOY_AXIS_LEFT_Y, 1.)
+	_add_joy_button("next_camera", JOY_BUTTON_Y)
+	_add_joy_button("pause_ride", JOY_BUTTON_START)
+	_add_key("moto_whip", KEY_Z)
+	_add_key("x_up", KEY_V)
+	_add_key("no_hand", KEY_N)
+	_add_key("can_can", KEY_J)
+	_add_key("no_foot", KEY_K)
+	_add_key("crankflip", KEY_L)
+	_add_joy_button("no_foot", JOY_BUTTON_DPAD_DOWN)
+	_add_joy_button("can_can", JOY_BUTTON_LEFT_STICK)
+	_add_joy_button("crankflip", JOY_BUTTON_BACK)
+	_add_joy_button("no_hand", JOY_BUTTON_DPAD_UP)
+	_add_joy_button("moto_whip", JOY_BUTTON_DPAD_LEFT)
+	_add_joy_button("x_up", JOY_BUTTON_DPAD_RIGHT)
+	_add_key("next_camera", KEY_C)
+	_add_key("pause_ride", KEY_ESCAPE)
+	_add_key("previous_course", KEY_Q)
+	_add_key("route_waypoint", KEY_F)
+	_add_joy_button("route_waypoint", JOY_BUTTON_RIGHT_STICK)
+	_add_key("next_course", KEY_E)
+	_add_joy_button("previous_course", JOY_BUTTON_LEFT_SHOULDER)
+	_add_joy_button("next_course", JOY_BUTTON_RIGHT_SHOULDER)
+	for i in VIEWS.size():
+		_add_key("camera_%d" % i, KEY_1 + i)
+
+
+func _ensure_action(name: String) -> void:
+	if not InputMap.has_action(name):
+		InputMap.add_action(name, 0.2)
+
+
+func _add_joy_motion(name: String, axis: int, value: float, device := -1) -> void:
+	_ensure_action(name)
+	var e := InputEventJoypadMotion.new()
+	e.device = device
+	e.axis = axis
+	e.axis_value = value
+	if not InputMap.action_has_event(name, e):
+		InputMap.action_add_event(name, e)
+
+
+func _add_joy_button(name: String, button: int, device := -1) -> void:
+	_ensure_action(name)
+	var e := InputEventJoypadButton.new()
+	e.device = device
+	e.button_index = button
+	if not InputMap.action_has_event(name, e):
+		InputMap.action_add_event(name, e)
+
+
+func _add_key(name: String, keycode: int) -> void:
+	_ensure_action(name)
+	var e := InputEventKey.new()
+	e.physical_keycode = keycode
+	if not InputMap.action_has_event(name, e):
+		InputMap.action_add_event(name, e)
+
+
+# --- World ------------------------------------------------------------------
+var _ride_env: Environment
+var _weather: Node
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("pause_ride"):
+		get_tree().change_scene_to_file(MENU_SCENE)
+	elif not loading and event.is_action_pressed("next_camera"):
+		cockpit = not cockpit
+		bike._model.set_cockpit(cockpit)
+		camera.near = .035 if cockpit else .05
+		camera.fov = 85. if cockpit else 72.
+
+func build_ocean() -> void:
+	var ocean := PlaneMesh.new()
+	ocean.size = Vector2(1800, 2600)
+	ocean.subdivide_width = 180
+	ocean.subdivide_depth = 220
+	var water := ShaderMaterial.new()
+	water.shader = preload("res://visual_benchmark/alpine_ocean.gdshader")
+	var sea := mesh_at(ocean, Vector3(860, 0., 600), water)
+	sea.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

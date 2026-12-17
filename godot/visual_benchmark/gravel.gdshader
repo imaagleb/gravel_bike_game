@@ -10,4 +10,6 @@ void fragment(){
  vec3 dirt=mix(vec3(0.40,0.24,0.13),vec3(0.62,0.43,0.27),variation);
  ALBEDO=mix(dirt,vec3(0.63,0.60,0.54),pebble*hash(cell+4.0));
  ROUGHNESS=0.96;
+ NORMAL_MAP=vec3(0.5 + (hash(cell+2.0)-0.5)*pebble*0.35, 0.5 + (hash(cell+9.0)-0.5)*pebble*0.35, 1.0);
+ NORMAL_MAP_DEPTH=0.45;
 }

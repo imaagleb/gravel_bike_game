@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Graveloop — подтверждение почты</title>
+  <meta name="robots" content="noindex">
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="icon" type="image/svg+xml" href="/assets/logo.svg">
+</head>
+<body>
+<main class="verify-wrap">
+  <img src="/assets/logo.svg" alt="Graveloop" width="80" height="80">
+  <span class="eyebrow"><span class="dot"></span> Graveloop · верификация</span>
+  {% if ok %}
+    <h1>Почта подтверждена ✓</h1>
+    <p>{{ message }} Вы уже вошли на сайт.</p>
+    <a class="btn btn-primary" href="/download.html">Скачать игру <span aria-hidden="true">⬇</span></a>
+  {% else %}
+    <h1>Не получилось подтвердить</h1>
+    <p>{{ message }}</p>
+    <a class="btn btn-ghost" href="/">На главную</a>
+  {% endif %}
+</main>
+</body>
+</html>

@@ -67,6 +67,18 @@ void fragment() {
 	vec3 trail = mix(gravel,vec3(.62,.38,.22),sand) * (.88 + .19 * tracks + .14 * UV.y);
 	trail = mix(trail, vec3(.56,.245,.095) * (.84 + .18 * tracks + .16 * UV.y), dirt);
 	trail *= 1. + stone * fade * (seed - .54) * .62;
+	// Staggered sandstone paving in Hanasato's two streets.
+	vec2 town = world.xz - vec2(0.,38.);
+	float street = min(max(abs(town.x)-3.4, abs(town.y)-25.), max(abs(town.y)-3.4, abs(town.x-5.)-16.));
+	if (street < 2.) {
+		vec2 tile = world.xz * vec2(1.15, 2.45);
+		tile.x += .5 * mod(floor(tile.y), 2.);
+		vec2 seam = min(fract(tile), 1.-fract(tile)) * vec2(1.,.47);
+		float edge_light = smoothstep(.004,.024,min(seam.x,seam.y));
+		vec3 paving = mix(vec3(.47,.39,.33), vec3(.79,.70,.58), .28 + .54*hash(floor(tile)));
+		paving *= .79 + .21 * edge_light;
+		trail = mix(paving, trail, smoothstep(-.4,2.,street));
+	}
 	float edge = path + .011 * (hash(floor(world.xz * 3.)) - .5);
 	ALBEDO = mix(trail * vec3(.87,.81,.82), field * vec3(.77,.78,.88), max(smoothstep(.117,.143,edge), 1.-smoothstep(8.,11.,UV2.x)));
 	vec2 axes = abs(COLOR.rg - vec2(.5)) * 20.;

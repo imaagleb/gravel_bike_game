@@ -36,6 +36,7 @@ const LAKES := [
 var rivers := preload("res://scripts/rivers.gd").new()
 const DECK := 1.2
 const FARM := Vector2(45,465)
+const TOWN := Vector2(0, 38)
 const VILLAGE := Vector2(0, 98)
 const WEST := -600.
 const LANE_EDGE := 3.5
@@ -454,6 +455,17 @@ func _height_sample(x: float, z: float) -> float:
 	if x == MOUNTAIN_START and fmod(z,2.) != 0.:
 		var z0 := floorf(z*.5)*2.
 		return lerpf(_height_sample(x,z0),_height_sample(x,z0+2.),(z-z0)*.5)
+	var road_sample := coast.road_sample(Vector2(x,z))
+	if road_sample.x <= 6.:
+		return road_sample.y
+	var natural := _natural_height(x, z)
+	if road_sample.x >= CoastRoute.TrainingLoop.SHOULDER:
+		return natural
+	var blend := smoothstep(6., CoastRoute.TrainingLoop.SHOULDER, road_sample.x)
+	return lerpf(road_sample.y, natural, blend)
+
+
+func _natural_height(x: float, z: float) -> float:
 	var d := inland(Vector2(x, z))
 	if d < 180.:
 		var beach := SEA_LEVEL + clampf(d, -20., 45.) * .105
@@ -475,6 +487,9 @@ func _height_sample(x: float, z: float) -> float:
 	var p := Vector2(x,z)
 	var bank := water_distance(p)
 	var land := lerpf(DECK, _base_sample(x,z), smoothstep(9., 53., bank))
+	if absf(x) < 52. and z > -12. and z < 86.:
+		var edge := maxf(absf(x - 5.) - 30., absf(z - TOWN.y) - 30.)
+		land = lerpf(DECK, land, smoothstep(0., 16., edge))
 	land = lerpf(DECK, land, smoothstep(23., 49., village_distance(p)))
 	# Keep takeoffs and landings on the same gentle grade. Blend into the
 	# surrounding hills before applying the existing highway crossings.
@@ -567,7 +582,8 @@ func highway_axes(p: Vector2) -> Vector2:
 
 
 func highway_distance(p: Vector2) -> float:
-	if absf(p.x) > 700. or p.y < -510. or p.y > 570.:
+	# Include the full highway bends and their 32 m grading shoulders.
+	if absf(p.x) > 770. or p.y < -590. or p.y > 650.:
 		return 100.
 	var axes := highway_axes(p).abs()
 	var vertical := maxf(axes.x,maxf(-470.-p.y,p.y-530.))
@@ -591,6 +607,10 @@ func on_bridge(p: Vector2) -> bool:
 
 func _reserved(x: float, z: float, margin := 0.) -> bool:
 	var p := Vector2(x,z)
+	if absf(x - 5.) < 30. + margin and absf(z - TOWN.y) < 30. + margin:
+		return true
+	if coast.road_sample(p).x < 5. + margin:
+		return true
 	return highway_distance(p) < 5.+margin or water_distance(p) < margin + 2. or village_distance(p) < 21.+margin or (bridge_offset(p).x < 5.+margin and bridge_offset(p).y < 27.+margin)
 
 
@@ -617,6 +637,16 @@ func _road_distance(p: Vector2) -> float:
 
 
 func _gravel(p: Vector2, bank: float, coast_d: float) -> float:
+	if absf(p.x - 5.) < 30. and p.y > 0. and p.y < 70.:
+		var lane := minf(absf(p.x), absf(p.y - TOWN.y))
+		var edge_blend := maxf(absf(p.x - 5.) - 23., absf(p.y - 35.) - 28.)
+		if edge_blend <= 0.:
+			return lane * .034
+		return lerpf(lane * .034, _natural_gravel(p, bank, coast_d), smoothstep(0., 7., edge_blend))
+	return _natural_gravel(p, bank, coast_d)
+
+
+func _natural_gravel(p: Vector2, bank: float, coast_d: float) -> float:
 	# Every clipped line terminates on a continuous perimeter trail.
 	var rim := minf(bank-12.,village_distance(p)-21.)
 	var edge := minf(rim,coast_d-34.)
@@ -627,7 +657,7 @@ func _gravel(p: Vector2, bank: float, coast_d: float) -> float:
 	path = minf(path,maxf(bridge.x,bridge.y-25.)*.042)
 	if p.y > 60. and p.y < 150.:
 		path = minf(path,minf(absf(p.x),absf(p.x-WEST))*.042)
-	return minf(path, park_distance(p) * .032)
+	return minf(path, minf(park_distance(p), coast.road_sample(p).x) * .032)
 
 
 func _trail_distance(x: float, z: float) -> float:
@@ -738,6 +768,7 @@ func _build_chunk(coord: Vector2i, ramp: Ramp) -> Node3D:
 	if ramp != null:
 		chunk.add_child(ramp.build(origin, height_at))
 	await _scatter(chunk, origin, coord, ramp)
+	_add_street_lamps(chunk, origin)
 	return chunk
 
 
@@ -1065,6 +1096,9 @@ func _block(parent: Node3D, pos: Vector3, size: Vector3, tint: String, solid := 
 
 
 func _build_landmarks() -> void:
+	var town := preload("res://scripts/hanasato.gd").new()
+	town.position = Vector3(TOWN.x, DECK, TOWN.y)
+	add_child(town)
 	_build_farm()
 	for point in rivers.bridges:
 		var bridge := Node3D.new()
@@ -1194,3 +1228,94 @@ func _build_farm() -> void:
 			_block(yard,Vector3(side*(5+i*2),.65,15),Vector3(.17,1.3,.17),"825035")
 		for h in [.45,1.]:
 			_block(yard,Vector3(side*10,h,15),Vector3(10.,.15,.12),"b0784a",true)
+
+
+# Roadside furniture is streamed with the terrain, not the entire island.
+func _add_street_lamps(chunk: Node3D, origin: Vector2) -> void:
+	var spacing := 32
+	for axis in range(2):
+		var start := origin.y if axis == 0 else origin.x
+		for i in range(ceili(start / spacing), ceili((start + CHUNK_SIZE) / spacing)):
+			var along := float(i * spacing)
+			var side := 1. if i % 2 == 0 else -1.
+			var centers: Array[Vector2] = []
+			if axis == 0:
+				for road_side in [-1.,1.]:
+					centers.append(Vector2(highway_x(along, road_side), along))
+			else:
+				for row in [-470.,90.,530.]:
+					centers.append(Vector2(along, highway_z(along,row)))
+			for center in centers:
+				if highway_distance(center) > .8:
+					continue
+				var offset := Vector2(side * 5.5,0) if axis == 0 else Vector2(0,side * 5.5)
+				var p := center + offset
+				if p.x < origin.x or p.x >= origin.x + CHUNK_SIZE or p.y < origin.y or p.y >= origin.y + CHUNK_SIZE:
+					continue
+				if highway_distance(p) < LANE_EDGE + .7 or inland(p) < 3. or water_distance(p) < 3.:
+					continue
+				_make_street_lamp(chunk, p-origin, height_at(p.x,p.y), -offset.normalized(), false)
+	for cx in [0., WEST]:
+		for z in [-24.,-8.,8.,24.]:
+			var p := Vector2(cx+5.8,VILLAGE.y+z)
+			if p.x >= origin.x and p.x < origin.x+CHUNK_SIZE and p.y >= origin.y and p.y < origin.y+CHUNK_SIZE and highway_distance(p) > LANE_EDGE + .7:
+				_make_street_lamp(chunk,p-origin,height_at(p.x,p.y),Vector2.LEFT,true)
+
+func _make_street_lamp(parent: Node3D, p: Vector2, y: float, toward: Vector2, village: bool) -> void:
+	var root := Node3D.new()
+	root.position = Vector3(p.x,y,p.y)
+	parent.add_child(root)
+	var h := 3.8 if village else 6.5
+	var arm := Vector3(toward.x,0,toward.y) * (0.65 if village else 1.4)
+	_block(root,Vector3(0,h*.5,0),Vector3(.12,h,.12),"49515b")
+	_block(root,Vector3(0,.15,0),Vector3(.25,.3,.25),"343b42")
+	var bracket := MeshInstance3D.new()
+	var bar := BoxMesh.new()
+	bar.size = Vector3(.10,.10,arm.length())
+	bar.material = _prop_material(Color("#49515b"))
+	bracket.mesh = bar
+	bracket.position = Vector3.UP*h + arm*.5
+	bracket.rotation.y = atan2(arm.x,arm.z)
+	root.add_child(bracket)
+	var bulb := MeshInstance3D.new()
+	var shape := BoxMesh.new()
+	shape.size = Vector3(.30,.14,.42)
+	bulb.mesh = shape
+	bulb.position = Vector3.UP*h + arm
+	var material := StandardMaterial3D.new()
+	material.albedo_color = Color("#d6d3c7")
+	material.emission_enabled = true
+	material.emission = Color("#ffd39a") if village else Color("#e5efff")
+	material.emission_energy_multiplier = 0.
+	bulb.material_override = material
+	root.add_child(bulb)
+	var light := OmniLight3D.new()
+	light.position = bulb.position - Vector3.UP*.16
+	light.light_color = material.emission
+	light.omni_range = 12. if village else 19.
+	light.light_energy = 0.
+	light.shadow_enabled = false
+	light.visible = false
+	root.add_child(light)
+	root.set_meta("lamp_light",light)
+	root.set_meta("lamp_material",material)
+	root.add_to_group("street_lamps")
+
+
+# Temporary visual review start on the existing island, not a new route.
+const VISUAL_PILOT_CENTER := Vector2(820., 265.)
+func visual_pilot_spawn() -> Vector3:
+	var best := Vector2.ZERO
+	var score := INF
+	for z in range(137,394,2):
+		for x in range(692,949,2):
+			var p := Vector2(x,z)
+			if surface_at(p.x,p.y) != SURFACE_GRAVEL or _reserved(p.x,p.y,3.) or inland(p) < 55.:
+				continue
+			if _trail_distance(p.x,p.y) > .10 or water_distance(p) < 12.:
+				continue
+			var d := p.distance_squared_to(VISUAL_PILOT_CENTER)
+			if d < score:
+				score = d
+				best = p
+	return Vector3(best.x, riding_height(best.x,best.y) + 2.,best.y)

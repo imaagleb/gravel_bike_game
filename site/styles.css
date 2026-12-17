@@ -19,3 +19,177 @@ html{scroll-behavior:smooth}body{font-family:var(--display);background:var(--bg)
 .home .nav:focus-within a:focus-visible,.home .nav:focus-within button:focus-visible{outline-color:#315fc9}
 @media(max-width:1100px){.home .nav .nav-links{color:white}.home .nav .nav-links .nav-num{color:#b7caff}}
 @media(prefers-reduced-motion:reduce){.home .nav,.home .nav .nav-num,.home .nav .nav-item,.home .nav .language{transition:none}}
+
+/* --- Модальное окно «Вход / Регистрация» ------------------------ */
+
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  background: rgba(5, 8, 6, 0.72);
+  backdrop-filter: blur(6px);
+  display: grid;
+  place-items: center;
+  padding: 20px;
+}
+
+.modal {
+  width: min(440px, 100%);
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  box-shadow: var(--shadow);
+  padding: 26px 28px;
+  position: relative;
+}
+
+.modal-close {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  background: var(--card-2);
+  color: var(--muted);
+  font-size: 17px;
+  line-height: 1;
+  cursor: pointer;
+}
+.modal-close:hover { color: var(--text); border-color: var(--accent); }
+
+.auth-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  background: var(--card-2);
+  border-radius: 11px;
+  padding: 5px;
+  margin-bottom: 20px;
+}
+
+.auth-tab {
+  background: transparent;
+  border: none;
+  color: var(--muted);
+  font: inherit;
+  font-weight: 600;
+  font-size: 14.5px;
+  padding: 9px 0;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.auth-tab.active { background: var(--grad); color: #0b130e; }
+
+.auth-panel h3 { margin: 0 0 14px; font-size: 19px; }
+.auth-panel { display: grid; gap: 0; }
+
+.auth-panel label {
+  display: block;
+  color: var(--muted);
+  font-size: 13px;
+  margin-bottom: 12px;
+}
+
+.auth-panel input {
+  width: 100%;
+  margin-top: 5px;
+  background: var(--card-2);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  color: var(--text);
+  font: inherit;
+  font-size: 15px;
+  padding: 11px 14px;
+  outline: none;
+}
+.auth-panel input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(87, 200, 77, 0.18); }
+
+.auth-error {
+  background: rgba(255, 107, 94, 0.1);
+  border: 1px solid rgba(255, 107, 94, 0.35);
+  color: #ffb3aa;
+  font-size: 13.5px;
+  border-radius: 10px;
+  padding: 10px 14px;
+  margin: 2px 0 14px;
+}
+
+.auth-ok {
+  background: rgba(87, 200, 77, 0.1);
+  border: 1px solid rgba(87, 200, 77, 0.35);
+  color: var(--accent-soft);
+  font-size: 13.5px;
+  border-radius: 10px;
+  padding: 10px 14px;
+  margin: 2px 0 14px;
+}
+
+.dev-note { display: block; margin-top: 6px; font-size: 12.5px; color: var(--muted); }
+.dev-note a { color: var(--accent-soft); text-decoration: underline; }
+
+.auth-resend {
+  background: none;
+  border: none;
+  color: var(--accent-soft);
+  font: inherit;
+  font-size: 13px;
+  text-decoration: underline;
+  cursor: pointer;
+  padding: 0;
+}
+
+.modal-foot {
+  color: var(--muted-2);
+  font-size: 12px;
+  text-align: center;
+  margin: 18px 0 0;
+}
+
+/* --- Баннер подтверждения ---------------------------------------- */
+
+.banner {
+  position: fixed;
+  top: 74px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 90;
+  width: min(560px, 92vw);
+  background: rgba(20, 40, 26, 0.96);
+  border: 1px solid var(--accent);
+  color: var(--accent-soft);
+  font-size: 14px;
+  border-radius: 12px;
+  padding: 12px 18px;
+  box-shadow: var(--shadow);
+  text-align: center;
+}
+
+.banner.info { border-color: rgba(183, 239, 158, 0.5); }
+.banner.warn { border-color: var(--danger); color: #ffb3aa; }
+
+/* --- Страница /verify -------------------------------------------- */
+
+.verify-wrap {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  text-align: center;
+  padding: 30px 16px;
+  background:
+    radial-gradient(700px 400px at 50% 0%, rgba(87, 200, 77, 0.12), transparent),
+    var(--bg);
+}
+
+.verify-wrap img { border-radius: 16px; }
+.verify-wrap h1 { margin: 0; font-size: clamp(26px, 4vw, 38px); }
+.verify-wrap p { color: var(--muted); max-width: 480px; margin: 0 0 10px; }
+
+
+:root{--card:#fff;--card-2:#f4f6fa;--line:#cbd2dc;--accent:#487fff;--accent-soft:#315fc9;--muted-2:#526174;--grad:#487fff;--danger:#a92323;--shadow:0 12px 40px #10131920}
+.hidden{display:none!important}.modal{color:#101319;border-radius:0;max-height:90vh;overflow:auto}.modal-overlay{background:#101319b8}.modal-close,.auth-tabs,.auth-tab,.auth-panel input,.auth-error,.auth-ok,.banner{border-radius:0}.auth-tabs,.auth-panel label,.nav-account{font-family:var(--mono)}.auth-panel input{color:#101319}.auth-panel input:focus{box-shadow:0 0 0 2px #487fff44}.auth-error{color:#a92323;background:#fff0ef}.auth-ok{color:#244a9f;background:#edf3ff}.auth-panel .btn{width:100%;border:0;cursor:pointer}.nav-account{display:flex;align-items:center;gap:8px}.nav-account button{font:600 12px var(--mono);color:inherit;background:transparent;border:1px solid currentColor;padding:8px;cursor:pointer}.nav-user{max-width:100px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px}.banner{background:#fff;color:#101319}.banner.warn{color:#a92323}.verify-wrap{background:#f4f6fa}.verify-wrap h1{font-size:clamp(28px,5vw,56px)}.verify-wrap img{border-radius:0}
+@media(max-width:1350px){.nav-toggle{display:block}.nav-links{display:none;position:absolute;top:100%;left:0;right:0;background:#101319;color:white;padding:24px;flex-direction:column;align-items:stretch;gap:16px}.nav-links.open{display:flex}.nav-links .nav-num{color:#b7caff}}

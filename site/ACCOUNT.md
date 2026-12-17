@@ -1,0 +1,2 @@
+# ACCOUNT alpha
+Start Flask locally, register and verify on website, then use Account in game menu. Game token is memory-only, expires in 24 hours, stored hashed on server. Offline rides remain available. Set GRAVELOOP_API_URL to HTTPS public API for remote clients. No multiplayer yet. Production needs shared rate limiting, HTTPS, SMTP, security review. Back up existing SQLite before migration. Profile currently display name only. Runtime not verified.

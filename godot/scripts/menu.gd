@@ -4,8 +4,8 @@ const Preview := preload("res://scripts/menu_preview.gd")
 const RIDE_SCENE := "res://scenes/main.tscn"
 const BRIDGE_EXE := "bridge.exe"
 const INK := Color("101319")
-const TEXT := Color("f6fff9")
-const MUTED := Color("bad1d0")
+const TEXT := Color("f4f6fa")
+const MUTED := Color("a4b5cc")
 const LIME := Color("487fff")
 const MINT := Color("a4b5cc")
 const VIEWS := [.68, 1.65, 2.56, .12]
@@ -14,6 +14,8 @@ var preview := Preview.new()
 var ui := Control.new()
 var _play: Button
 var _routes: Button
+var _exit: Button
+var _account: Button
 var _btn_trainer: Button
 var _btn_cadence: Button
 var _lbl_cadence: Label
@@ -36,34 +38,59 @@ var _angle: float = VIEWS[0]
 var _target: float = VIEWS[0]
 var _last_status := ""
 var bold := FontVariation.new()
+var mono: Font = SystemFont.new()
+var header := Panel.new()
+var hardware_title: Label
+var view_title: Label
+var _hardware_toggle: Button
+var _hardware_open := false
 
 
 func _ready() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	add_child(preview)
-	bold.base_font = ThemeDB.fallback_font
+	var display := SystemFont.new()
+	display.font_names = PackedStringArray(["Space Grotesk", "Segoe UI", "Arial"])
+	bold.base_font = display
+	(mono as SystemFont).font_names = PackedStringArray(["IBM Plex Mono", "Consolas", "DejaVu Sans Mono"])
 	bold.variation_embolden = .75
-	for i in 101:
-		var y: float = preview.terrain.height_at(0, i * 2.)
-		if i > 0:
-			_gain += maxf(0, y - _profile[-1])
-		_profile.append(y)
 	add_child(ui)
 	ui.draw.connect(_art)
-	_text(ui, "graveloop.", 119, 36, 28, TEXT, true)
-	_text(ui, "СВОБОДНЫЙ ЗАЕЗД", 112, 145, 15, LIME, true)
-	_text(ui, "Лесные тропы", 60, 174, 56, TEXT, true)
-	_text(ui, "Открытый мир   /   Гравий и трава", 65, 255, 19, MUTED)
-	_text(ui, "Профиль старта", 65, 330, 18, TEXT, true)
-	_text(ui, "Набор  +%d м" % roundi(_gain), 351, 332, 16, MINT, true)
-	_text(ui, "0 м", 65, 458, 14, MUTED)
-	_text(ui, "100 м", 243, 458, 14, MUTED)
-	_text(ui, "200 м", 416, 458, 14, MUTED)
-	_play = _button(ui, "Начать заезд", Rect2(64, 515, 230, 72), _start_ride, true)
-	_routes = _button(ui, "Маршруты · 30 мин", Rect2(304, 515, 170, 72), _start_ride.bind(true))
+	_panel(header, Vector2(1280, 88))
+	header.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	header.add_theme_stylebox_override("panel", _style(Color("101319d9"), Color("ffffff30"), 0))
+	var logo := TextureRect.new()
+	logo.texture = preload("res://graveloop.svg")
+	logo.position = Vector2(46, 22)
+	logo.size = Vector2(44, 44)
+	logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	header.add_child(logo)
+	_text(header, "graveloop.", 102, 24, 28, TEXT, true)
+	_technical(header, "01 / RIDE", 330, 34, 15, LIME)
+	_hardware_toggle = _button(header, "02 / HARDWARE", Rect2(475, 20, 180, 48), _toggle_hardware)
+	_hardware_toggle.add_theme_font_override("font", mono)
+	hardware_title = _technical(ui, "02 / ПОДКЛЮЧЕНИЕ УСТРОЙСТВ", 0, 0, 13, TEXT)
+	view_title = _technical(ui, "CAMERA / VIEW", 0, 0, 12, TEXT)
+	_technical(ui, "01 / RIDE MODE", 64, 184, 15, LIME)
+	_text(ui, "Выбор карты", 60, 218, 48, TEXT, true)
+	_technical(ui, "01 / ORIGINAL ISLAND · CLASSIC", 65, 298, 13, MINT)
+	_technical(ui, "02 / ALPINE COAST · STYLIZED / 1.2 KM", 65, 462, 13, MINT)
+	_play = _button(ui, "Original Island  →", Rect2(64, 322, 410, 60), _start_ride, true)
+	_routes = _button(ui, "Маршруты · 16  →", Rect2(64, 390, 410, 48), _start_ride.bind(true))
+	_button(ui, "Alpine Coast  →", Rect2(64, 486, 410, 48), _start_alpine)
+	_technical(ui, "03 / FROSTLAND · WINTER", 65, 548, 13, MINT)
+	_button(ui, "Frostland  →", Rect2(64, 570, 410, 48), _start_frostland)
 	_play.name = "Play"
-	_lbl_hint = _text(ui, "", 65, 598, 15, MUTED)
-	_controls = _text(ui, "", 65, 650, 15, TEXT)
+	_exit = _button(ui, "Выйти из игры", Rect2(0, 0, 200, 46), _quit_game)
+	_exit.name = "Exit"
+	_account = _button(ui, "Аккаунт", Rect2(0, 0, 200, 46), _open_account)
+	_account.text = str(Account.profile.get("display_name", "03 / ACCOUNT")).left(22)
+	_account.add_theme_font_override("font", mono)
+	_lbl_hint = _text(ui, "", 65, 607, 14, MUTED)
+	_controls = _text(ui, "", 65, 645, 14, TEXT)
+	_controls.hide()
+	_lbl_hint.hide()
 	Input.joy_connection_changed.connect(_update_controls)
 	_update_controls()
 	_panel(_device, Vector2(411, 80))
@@ -95,7 +122,7 @@ func _ready() -> void:
 			Rect2(14 + i * 130, 45, 123, 44), _select_mode.bind(i))
 		option.toggle_mode = true
 		option.button_group = group
-		option.add_theme_stylebox_override("pressed", _style(LIME, LIME, 12))
+		option.add_theme_stylebox_override("pressed", _style(LIME, LIME, 0))
 		option.add_theme_stylebox_override("hover_pressed", _style(LIME, LIME, 12))
 		option.add_theme_color_override("font_pressed_color", TEXT)
 		option.add_theme_color_override("font_hover_pressed_color", TEXT)
@@ -107,6 +134,9 @@ func _ready() -> void:
 	_button(_views, "‹", Rect2(5, 5, 43, 42), _change_view.bind(-1))
 	_button(_views, "›", Rect2(152, 5, 43, 42), _change_view.bind(1))
 	_views.draw.connect(_dots)
+	_views.hide()
+	view_title.hide()
+	_set_hardware_visibility()
 	_layout()
 	resized.connect(_layout)
 	_sync_status()
@@ -141,16 +171,23 @@ func _update_controls(_id := -1, _connected := false) -> void:
 
 
 func _layout() -> void:
-	var factor := minf(size.y / 720., size.x / 1100.)
+	var factor := minf(size.y / 720., size.x / 1280.)
 	if factor <= 0.:
 		return
 	ui.scale = Vector2.ONE * factor
 	ui.size = size / factor
-	_device.position = Vector2(ui.size.x - 463, 26)
+	header.size = Vector2(ui.size.x, 88)
+	_device.position = Vector2(ui.size.x - 463, 140)
+	hardware_title.position = _device.position - Vector2(0, 28)
 	_cadence_panel.position = _device.position + Vector2(0, 90)
 	_bar_panel.position = _device.position + Vector2(0, 180)
 	_control_panel.position = _device.position + Vector2(0, 278)
 	_views.position = Vector2(ui.size.x - 252, ui.size.y - 91)
+	_exit.position = Vector2(ui.size.x - 252, 21)
+	_exit.size = Vector2(200, 46)
+	_account.position = Vector2(ui.size.x - 460, 21)
+	_account.size = Vector2(200, 46)
+	view_title.position = _views.position - Vector2(0, 24)
 	ui.queue_redraw()
 	preview.frame_rider(_angle, size.aspect())
 
@@ -212,7 +249,7 @@ func _sync_status() -> void:
 func _panel(node: Panel, dimensions: Vector2) -> void:
 	ui.add_child(node)
 	node.size = dimensions
-	node.add_theme_stylebox_override("panel", _style(Color("101319ef"), Color("ffffff36"), 18))
+	node.add_theme_stylebox_override("panel", _style(Color("101319f5"), Color("ffffff36"), 0))
 
 
 func _text(parent: Control, value: String, x: int, y: int, pixels: int, color: Color, heavy := false) -> Label:
@@ -236,14 +273,14 @@ func _button(parent: Control, title: String, rect: Rect2, action: Callable, prim
 	btn.add_theme_font_override("font", bold)
 	btn.add_theme_font_size_override("font_size", 25 if primary or title.length() == 1 else 15)
 	for state in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
-		btn.add_theme_color_override(state, TEXT)
+		btn.add_theme_color_override(state, INK if primary else TEXT)
 	var fill := LIME if primary else Color("202631")
-	var radius := 17 if primary else 12
+	var radius := 0
 	for state in ["normal", "hover", "pressed", "disabled"]:
 		var c := fill
 		if state == "hover": c = fill.lightened(.18)
 		if state == "pressed": c = fill.darkened(.15)
-		if state == "disabled": c = Color("295053")
+		if state == "disabled": c = Color("343c49")
 		btn.add_theme_stylebox_override(state, _style(c, c, radius))
 	btn.add_theme_stylebox_override("focus", _style(Color.TRANSPARENT, Color("ffffff88"), radius))
 	btn.pressed.connect(action)
@@ -262,26 +299,7 @@ func _art() -> void:
 	var shadow := Color(INK,.66)
 	var clear := Color(INK,0)
 	ui.draw_polygon(PackedVector2Array([Vector2(0,h-140),Vector2(w,h-140),Vector2(w,h),Vector2(0,h)]), PackedColorArray([clear,clear,shadow,shadow]))
-	ui.draw_texture_rect(preload("res://graveloop.svg"), Rect2(60, 29, 52, 48), false)
-	ui.draw_line(Vector2(65,155),Vector2(99,155),LIME,3)
-	var low := _profile[0]
-	var high := low
-	for y in _profile:
-		low = minf(low,y)
-		high = maxf(high,y)
-	var points := PackedVector2Array()
-	for i in _profile.size():
-		var p := Vector2(66 + 3.9*i, 438 - 63*inverse_lerp(low-.1,high+.1,_profile[i]))
-		points.append(p)
-	var area := points.duplicate()
-	area.append(Vector2(456,451))
-	area.append(Vector2(66,451))
-	ui.draw_colored_polygon(area, Color(MINT,.21))
-	for x in [66,261,456]:
-		ui.draw_dashed_line(Vector2(x,371),Vector2(x,451),Color(TEXT,.3),1,4)
-	ui.draw_polyline(points,MINT,3,true)
-	ui.draw_circle(points[0],5,LIME,true,-1,true)
-	ui.draw_circle(points[-1],4,TEXT,true,-1,true)
+	ui.draw_line(Vector2(64,145),Vector2(474,145),Color(TEXT,.25),1)
 
 
 func _on_cadence_pressed() -> void:
@@ -345,11 +363,20 @@ func _on_trainer_pressed() -> void:
 		Trainer.start(_find_bridge_exe())
 
 
+func _open_account() -> void:
+	get_tree().change_scene_to_file("res://scenes/account.tscn")
+
+
+func _quit_game() -> void:
+	get_tree().quit()
+
+
 func _start_ride(routes := false) -> void:
 	var ride = load(RIDE_SCENE).instantiate()
 	ride.open_map_on_start = routes
 	var error := get_tree().change_scene_to_node(ride)
 	if error != OK:
+		_lbl_hint.show()
 		_lbl_hint.text = "Не удалось загрузить трассу. Попробуйте ещё раз."
 		push_error("Could not start ride: %s" % error_string(error))
 
@@ -363,3 +390,31 @@ func _style(fill: Color, border: Color, radius: int, padding: int = 0) -> StyleB
 	for side in [SIDE_LEFT, SIDE_TOP, SIDE_RIGHT, SIDE_BOTTOM]:
 		style.set_content_margin(side, padding)
 	return style
+
+
+func _technical(parent: Control, value: String, x: int, y: int, pixels: int, color: Color) -> Label:
+	var n := _text(parent, value, x, y, pixels, color)
+	n.add_theme_font_override("font", mono)
+	return n
+
+func _toggle_hardware() -> void:
+	_hardware_open = not _hardware_open
+	_set_hardware_visibility()
+
+func _set_hardware_visibility() -> void:
+	for node in [_device, _cadence_panel, _bar_panel, _control_panel, hardware_title]:
+		node.visible = _hardware_open
+	_hardware_toggle.text = "02 / CLOSE" if _hardware_open else "02 / HARDWARE"
+
+func _start_alpine() -> void:
+	_open_map("res://visual_benchmark/alpine_coast.tscn")
+
+func _start_frostland() -> void:
+	_open_map("res://visual_benchmark/frostland.tscn")
+
+
+func _open_map(path: String) -> void:
+	var error := get_tree().change_scene_to_file(path)
+	if error != OK:
+		_lbl_hint.show()
+		_lbl_hint.text = "Ошибка загрузки карты: " + error_string(error)

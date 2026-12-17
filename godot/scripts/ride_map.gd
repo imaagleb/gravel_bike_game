@@ -1,5 +1,7 @@
 extends Control
 
+signal start_picked(index: int)
+
 # North is +Z. Looking forward from spawn, +X is on the left.
 const INK := Color("0a2832")
 const MINT := Color("55e4cb")
@@ -105,6 +107,18 @@ func _move(pixels: Vector2) -> void:
 
 func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed:
+		if full and not terrain.coast.active and event.button_index == MOUSE_BUTTON_LEFT:
+			var nearest := -1
+			var radius := 14.
+			for i in terrain.coast.starts.size():
+				var d: float = event.position.distance_to(_screen(terrain.coast.starts[i]))
+				if d < radius:
+					nearest = i
+					radius = d
+			if nearest >= 0:
+				start_picked.emit(nearest)
+				accept_event()
+				return
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
 			change_zoom(1)
 		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
@@ -176,6 +190,9 @@ func _paint_tile(coord: Vector2i, step: int) -> Image:
 				color = Color("edd5a0")
 			else:
 				var h := terrain._base_sample(p.x,p.y)
+				var road := terrain.coast.road_sample(p)
+				if road.x < terrain.coast.TrainingLoop.SHOULDER:
+					h = lerpf(road.y, h, smoothstep(6., terrain.coast.TrainingLoop.SHOULDER, road.x))
 				color = Color("256057").lerp(Color("89ae68"),smoothstep(-9.,9.,h))
 				var sand := terrain.sand_weight(p)
 				var dune := Color("bd814b").lerp(Color("ffe4a0"),smoothstep(-6.,6.,h))
@@ -280,6 +297,13 @@ func _draw() -> void:
 		if line.size() > 1:
 			draw_polyline(line,INK,4.,true)
 			draw_polyline(line,MINT,2.,true)
+	var town := _screen(terrain.TOWN)
+	if full or zoom > 0 or town.distance_to(_screen(_player())) > 20.:
+		draw_circle(town, 7., INK)
+		draw_circle(town, 4.5, Color("ffa5b4"))
+		if full:
+			draw_rect(Rect2(town + Vector2(10, -26), Vector2(91, 23)), INK)
+			draw_string(ThemeDB.fallback_font, town + Vector2(16, -10), "Ханасато", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color("ffc5cb"))
 	var yard := _screen(terrain.FARM)
 	draw_rect(Rect2(yard-Vector2(6,5),Vector2(12,10)),INK)
 	draw_rect(Rect2(yard-Vector2(4,3),Vector2(8,6)),Color("ec6843"))
@@ -290,11 +314,14 @@ func _draw() -> void:
 		var tag := _screen(Vector2((terrain.PARK_NEAR + terrain.PARK_FAR) * .5, terrain.PARK_Z)) + Vector2(-54, 13)
 		draw_rect(Rect2(tag,Vector2(108,24)),INK)
 		draw_string(ThemeDB.fallback_font,tag+Vector2(9,17),"Байк-парк",HORIZONTAL_ALIGNMENT_LEFT,-1,16,Color("ffb649"))
-	var start := _screen(terrain.coast.points[0] if terrain.coast.active else Vector2.ZERO)
 	var here := _screen(_player())
-	if start.distance_to(here) > 19.:
-		draw_circle(start,7.,INK)
-		draw_circle(start,4.,Color.WHITE)
+	if not terrain.coast.active:
+		_draw_starts(here)
+	else:
+		var start := _screen(terrain.coast.points[0])
+		if start.distance_to(here) > 19.:
+			draw_circle(start,7.,INK)
+			draw_circle(start,4.,Color.WHITE)
 	draw_circle(here,14.,INK,true,-1,true)
 	var arrow := PackedVector2Array()
 	for p in [Vector2(0,-12), Vector2(8,8),Vector2(0,5),Vector2(-8,8)]:
@@ -310,13 +337,46 @@ func _draw() -> void:
 	draw_string(ThemeDB.fallback_font,Vector2(15,size.y-16),"%d м" % metres,HORIZONTAL_ALIGNMENT_LEFT,-1,12)
 
 
+func _draw_starts(here: Vector2) -> void:
+	var course := terrain.coast
+	var bounds := Rect2(Vector2.ZERO, size).grow(-12.)
+	for i in course.starts.size():
+		var p := _screen(course.starts[i])
+		var tint: Color = course.COLORS[course.level(i)]
+		var target := i == course.waypoint
+		if not full and course.waypoint >= 0 and not target:
+			continue
+		if not bounds.has_point(p):
+			if not full and target:
+				var v := (p - here).normalized()
+				var tip := here + v * (size.x * .5 - 14.) / maxf(absf(v.x), absf(v.y))
+				var side := v.orthogonal() * 7.
+				draw_circle(tip, 12., INK)
+				draw_colored_polygon(PackedVector2Array([tip + v*9., tip - v*6. + side, tip - v*6. - side]), tint)
+			continue
+		var selected := full and course.selected == i
+		var r := 10. if target or selected else 7.
+		draw_circle(p, r + 2., INK)
+		draw_circle(p, r, tint)
+		draw_circle(p, r * .45, INK)
+		if target or selected:
+			draw_circle(p, r + 4., Color.WHITE, false, 1.5, true)
+		if full and (selected or zoom >= 2):
+			var title: String = course.COURSES[i][0]
+			var width := ThemeDB.fallback_font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x + 14.
+			var label := p + Vector2(16. if p.x + 16. + width < size.x else -width - 16., -13.)
+			draw_rect(Rect2(label, Vector2(width, 25.)), INK)
+			draw_string(ThemeDB.fallback_font, label + Vector2(7,18), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, tint)
+
+
 func _draw_coast(radius: Vector2) -> void:
 	var route := terrain.coast
 	var line := PackedVector2Array()
 	var stride := 4 if full and zoom < 2 else 1
 	# Bound each 64-segment group by its arc length, including the loop seam.
-	for i in range(0, route.SAMPLES, 64):
-		var reach := radius.length() + route.lengths[i+64] - route.lengths[i]
+	for i in range(0, route.points.size() - 1, 64):
+		var end := mini(i + 64, route.points.size() - 1)
+		var reach := radius.length() + route.lengths[end] - route.lengths[i]
 		if center.distance_squared_to(route.points[i]) > reach * reach:
 			if line.size() > 1:
 				_draw_course_line(line)
@@ -324,15 +384,24 @@ func _draw_coast(radius: Vector2) -> void:
 			continue
 		if line.is_empty():
 			line.append(_screen(route.points[i]))
-		for j in range(i + stride, i + 65, stride):
+		for j in range(i + stride, end, stride):
 			line.append(_screen(route.points[j]))
+		line.append(_screen(route.points[end]))
 	if line.size() > 1:
 		_draw_course_line(line)
 	if full:
-		var start := _screen(route.points[0])
-		draw_circle(start, 8., INK)
-		draw_circle(start, 5., LIME)
-		draw_string(ThemeDB.fallback_font,start+Vector2(12.,5.),"Старт",HORIZONTAL_ALIGNMENT_LEFT,-1,15,Color.WHITE)
+		# Keep direction markers spaced in screen pixels at each zoom level.
+		var spacing := maxf(35., 105. / _scale_factor())
+		var d := spacing * .5
+		while d < route.length - spacing * .25:
+			var pos := _screen(route.at(d))
+			if Rect2(Vector2.ZERO, size).has_point(pos):
+				var f := (_screen(route.at(d + 4.)) - _screen(route.at(d - 4.))).normalized()
+				var side := f.orthogonal() * 4.
+				var arrow := PackedVector2Array([pos - f * 4. + side, pos + f * 3., pos - f * 4. - side])
+				draw_polyline(arrow, INK, 5., true)
+				draw_polyline(arrow, LIME, 2.5, true)
+			d += spacing
 
 
 func _draw_course_line(line: PackedVector2Array) -> void:
