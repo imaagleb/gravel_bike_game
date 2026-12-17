@@ -17,8 +17,12 @@ func prepare() -> void:
 		_load_variant(pine,name,7.)
 	for kind in ["fir","spruce"]:
 		meshes[kind] = pine.duplicate()
-	for kind in ["oak","birch","maple"]:
+	for kind in ["oak","maple"]:
 		meshes[kind] = broad
+	var birches: Array = []
+	for i in range(4):
+		birches.append(_birch(i))
+	meshes["birch"] = birches
 	for kind in ["bush","heather"]:
 		var shrubs: Array = []
 		_load_variant(shrubs,"Bush_Common",1.25)
@@ -32,6 +36,10 @@ func prepare() -> void:
 	for name in ["Flower_3_Group","Flower_4_Group","Clover_1","Clover_2","Fern_1"]:
 		_load_variant(flowers,name,.35)
 	meshes["flowers"] = flowers
+	var undergrowth: Array = []
+	for name in ["Fern_1","Clover_1","Clover_2","Grass_Common_Tall","Grass_Wispy_Tall","Bush_Common_Flowers"]:
+		_load_variant(undergrowth,name,.65 if name == "Fern_1" else .42)
+	meshes["undergrowth"] = undergrowth
 	if pine.is_empty() or grass.is_empty():
 		push_warning("Nature MegaKit missing: run install_nature.py and import in Godot. Using classic vegetation.")
 
@@ -120,3 +128,53 @@ func _wind_material(source: Material, height: float) -> Material:
 		material.set_shader_parameter("has_normal",true)
 		material.set_shader_parameter("normal_tex",original.normal_texture)
 	return material
+
+func _birch(seed_value: int) -> ArrayMesh:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 9317 + seed_value
+	var result := ArrayMesh.new()
+	var bark := StandardMaterial3D.new()
+	bark.vertex_color_use_as_albedo = true
+	bark.roughness = .94
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var height := rng.randf_range(6.4,8.2)
+	var lean := Vector3(rng.randf_range(-.45,.45),0.,rng.randf_range(-.45,.45))
+	for j in range(24):
+		var y0 := height*j/24.
+		var y1 := height*(j+1)/24.
+		for k in range(10):
+			var a := TAU*k/10.
+			var b := TAU*(k+1)/10.
+			var r0 := lerpf(.19,.025,float(j)/24.)
+			var r1 := lerpf(.19,.025,float(j+1)/24.)
+			var c := Color("#e4e0d5").lerp(Color("#a8aaa0"),rng.randf()*.35)
+			if rng.randf() < .19:
+				c = Color("#42413c")
+			var points := [Vector3(cos(a)*r0,y0,sin(a)*r0)+lean*y0/height,Vector3(cos(b)*r0,y0,sin(b)*r0)+lean*y0/height,Vector3(cos(a)*r1,y1,sin(a)*r1)+lean*y1/height,Vector3(cos(b)*r1,y1,sin(b)*r1)+lean*y1/height]
+			for idx in [0,1,2,2,1,3]:
+				st.set_color(c)
+				st.add_vertex(points[idx])
+	st.generate_normals()
+	st.set_material(bark)
+	st.commit(result)
+	var leaves := SurfaceTool.new()
+	leaves.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in range(34):
+		var a := rng.randf_range(0.,TAU)
+		var y := rng.randf_range(height*.48,height*.96)
+		var radius := sin((y/height-.4)/.65*PI)*rng.randf_range(.65,1.8)
+		var center := Vector3(cos(a)*radius,y,sin(a)*radius)+lean*y/height
+		var crown := SphereMesh.new()
+		crown.radius = 1.
+		crown.height = 2.
+		crown.radial_segments = 7
+		crown.rings = 4
+		var scale := Vector3(rng.randf_range(.42,.85),rng.randf_range(.55,1.),rng.randf_range(.42,.85))
+		leaves.append_from(crown,0,Transform3D(Basis.from_scale(scale),center))
+	var green := StandardMaterial3D.new()
+	green.albedo_color = Color("#729e42").lerp(Color("#477b38"),rng.randf())
+	green.roughness = .95
+	leaves.set_material(_wind_material(green,height))
+	leaves.commit(result)
+	return result

@@ -20,7 +20,7 @@ const BEACH_MARGIN := 2.5
 const PROFILE_HALF_LENGTH := 96.0
 const HILL_AMPLITUDE := 14.0
 const Woodland := preload("res://scripts/woodland.gd")
-const BIG_TREES := ["fir", "spruce", "fir", "oak", "birch", "oak", "spruce", "maple"]
+const BIG_TREES := ["fir", "spruce", "fir", "oak", "birch", "birch", "oak", "spruce", "maple"]
 const BUSHES := ["bush", "heather"]
 
 const GRASS_PER_CHUNK := 3000          # grass tufts scattered across every chunk
@@ -1012,6 +1012,7 @@ func _scatter(chunk: Node3D, origin: Vector2, coord: Vector2i, ramp: Ramp) -> vo
 			flowers.append(Transform3D(yaw, pos))
 		grass.append(Transform3D(yaw.scaled(Vector3.ONE * rng.randf_range(0.8, 1.5)), pos))
 
+	var undergrowth: Array[Transform3D] = []
 	var pilot := (origin + Vector2(32,32)).distance_to(VISUAL_PILOT_CENTER) <= 200.
 	for species in trees:
 		_add_pilot_plants(chunk, species, trees[species], pilot)
@@ -1042,8 +1043,12 @@ func _scatter(chunk: Node3D, origin: Vector2, coord: Vector2i, ramp: Ramp) -> vo
 			grass.append(Transform3D(yaw.scaled(Vector3.ONE*size),pos))
 			if i % 97 == 0 and patch > .15:
 				flowers.append(Transform3D(yaw,pos))
+			if i % 11 == 0 and patch > .12:
+				undergrowth.append(Transform3D(yaw.scaled(Vector3.ONE*detail_rng.randf_range(.7,1.3)),pos))
 		flowers = flowers.filter(func(t: Transform3D): return _color_noise.get_noise_2d(origin.x+t.origin.x,origin.y+t.origin.z) > .05)
 	_add_pilot_plants(chunk, "flowers", flowers, pilot, false)
+	if pilot and not _pilot_assets.meshes.get("undergrowth", []).is_empty():
+		_add_pilot_plants(chunk,"undergrowth",undergrowth,true,false)
 	if pilot:
 		var bank_rng := RandomNumberGenerator.new()
 		bank_rng.seed = hash(coord) + 38191
@@ -1409,7 +1414,7 @@ func _add_pilot_plants(chunk: Node3D, species: String, poses: Array, pilot: bool
 			var height := lerpf(.85,1.18,float(posmod(int(seed_value / 103),101))/100.)
 			pose.basis = pose.basis * Basis.from_scale(Vector3(width,height,width))
 		groups[variant].append(pose)
-	var small := species in ["grass","flowers"]
+	var small := species in ["grass","flowers","undergrowth"]
 	if small:
 		# Spatial batches avoid drawing an entire 64m chunk for a few nearby plants.
 		var distance := float([40,65,90][Graphics.foliage])
