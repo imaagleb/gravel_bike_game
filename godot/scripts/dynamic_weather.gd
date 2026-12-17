@@ -3,6 +3,7 @@ extends Node3D
 const DAY_SECONDS := 3600.0
 const WEATHER_NAMES := ["Clear", "Cloudy", "Fog", "Rain"]
 var hour := 9.0
+var winter := false
 var weather := 0
 var remaining := 150.0
 var wet := 0.0
@@ -22,7 +23,7 @@ func setup(e: Environment, s: DirectionalLight3D, material: Material) -> void:
 	rng.randomize()
 	rain = GPUParticles3D.new()
 	rain.amount = 1400
-	rain.lifetime = .65
+	rain.lifetime = 3. if winter else .65
 	rain.local_coords = false
 	rain.visibility_aabb = AABB(Vector3(-20,-15,-20), Vector3(40,30,40))
 	var pm := ParticleProcessMaterial.new()
@@ -30,12 +31,12 @@ func setup(e: Environment, s: DirectionalLight3D, material: Material) -> void:
 	pm.emission_box_extents = Vector3(9, .3, 9)
 	pm.direction = Vector3(.18,-1,0)
 	pm.spread = 4.
-	pm.initial_velocity_min = 13.
-	pm.initial_velocity_max = 17.
-	pm.gravity = Vector3(0,-5,0)
+	pm.initial_velocity_min = 1.5 if winter else 13.
+	pm.initial_velocity_max = 3. if winter else 17.
+	pm.gravity = Vector3(0,-.5 if winter else -5.,0)
 	rain.process_material = pm
 	var drop := BoxMesh.new()
-	drop.size = Vector3(.012,.22,.012)
+	drop.size = Vector3(.045,.045,.045) if winter else Vector3(.012,.22,.012)
 	var mat := StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA

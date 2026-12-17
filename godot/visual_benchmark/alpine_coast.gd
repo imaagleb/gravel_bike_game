@@ -11,6 +11,8 @@ var camera: Camera3D
 var speed := 0.0
 var mats := {}
 var hud: Label
+@export var winter := false
+var loading := true
 
 func center(z: float) -> float:
 	return 12.0 * sin(z * 0.025) + 5.0 * sin(z * 0.051)
@@ -49,9 +51,27 @@ func box_at(p: Vector3, size: Vector3, mat: Material) -> MeshInstance3D:
 
 func _ready() -> void:
 	_setup_input_map()
+	camera = Camera3D.new()
+	add_child(camera)
+	camera.position = Vector3(0,14,-8)
+	camera.look_at(Vector3(0,9,10))
+	camera.current = true
+	camera.fov = 72
+	var layer := CanvasLayer.new()
+	add_child(layer)
+	hud = Label.new()
+	layer.add_child(hud)
+	hud.position = Vector2(24,24)
+	hud.add_theme_font_size_override("font_size",20)
+	hud.text = "Loading map..."
+	await get_tree().process_frame
 	_trainer_ride = Trainer.active
 	rng.seed = 4201
 	mats = {"grass":material(Color("#78954b")), "wood":material(Color("#795339")), "pine":material(Color("#31563b")), "pine_light":material(Color("#477447")), "stone":material(Color("#87909a")), "flower":material(Color("#f4cf58"))}
+	if winter:
+		mats["grass"] = material(Color("#e1e9ef"))
+		mats["pine_light"] = material(Color("#c5d5dc"))
+		mats["flower"] = material(Color("#c6d6e0"))
 	var env := Environment.new()
 	var sky := Sky.new()
 	var sky_mat := ProceduralSkyMaterial.new()
@@ -82,8 +102,9 @@ func _ready() -> void:
 	_ride_env = env
 	_weather = preload("res://scripts/dynamic_weather.gd").new()
 	add_child(_weather)
+	_weather.winter = winter
 	_weather.setup(env, sun, sky_mat)
-	build_ground()
+	await build_ground()
 	build_ocean()
 	for i in range(26):
 		var z := float(i) * 55.0 - 100.0
@@ -92,6 +113,8 @@ func _ready() -> void:
 		cone(Vector3(x,h*0.5,z),rng.randf_range(45,85),h,mats.stone,6)
 		cone(Vector3(x,h*0.86,z),18,h*0.28,material(Color("#edf2fa")),6)
 	for i in range(520):
+		if i % 40 == 0:
+			await get_tree().process_frame
 		var z := rng.randf_range(-25,MAP_LENGTH+40.)
 		var x := center(z) + rng.randf_range(-65,-7)
 		tree(x,z,rng.randf_range(0.65,1.5))
@@ -100,6 +123,8 @@ func _ready() -> void:
 		var x := center(z) + rng.randf_range(7,22)
 		tree(x,z,rng.randf_range(0.5,1.1))
 	for i in range(400):
+		if i % 40 == 0:
+			await get_tree().process_frame
 		var z := rng.randf_range(0,MAP_LENGTH)
 		var x := center(z) + rng.randf_range(3.2,9.0) * (-1.0 if i%2 == 0 else 1.0)
 		var r := rng.randf_range(0.12,0.65)
@@ -128,16 +153,7 @@ func _ready() -> void:
 	bike.manual_drive = not _trainer_ride
 	add_child(bike)
 	reset_ride()
-	camera = Camera3D.new()
-	add_child(camera)
-	camera.current = true
-	camera.fov = 72
-	var layer := CanvasLayer.new()
-	add_child(layer)
-	hud = Label.new()
-	layer.add_child(hud)
-	hud.position = Vector2(24,24)
-	hud.add_theme_font_size_override("font_size",20)
+	loading = false
 
 func build_ground() -> void:
 	var grass_surface := ShaderMaterial.new()
@@ -151,6 +167,8 @@ func build_ground() -> void:
 		var right: float = [-3.0,3.0,65.0][band]
 		var cols := 6 if band == 1 else 30
 		for j in range(640):
+			if j % 64 == 0:
+				await get_tree().process_frame
 			var z := -40.0 + j*2.0
 			for i in range(cols):
 				var a := lerpf(left,right,float(i)/cols)
@@ -161,7 +179,7 @@ func build_ground() -> void:
 					st.add_vertex(Vector3(x,height_at(x,v.y),v.y))
 		st.generate_normals()
 		var mesh := st.commit()
-		var n := mesh_at(mesh,Vector3.ZERO,road if band==1 else grass_surface)
+		var n := mesh_at(mesh,Vector3.ZERO,(mats["grass"] if winter else road) if band==1 else (mats["grass"] if winter else grass_surface))
 		n.create_trimesh_collision()
 
 func tree(x: float,z: float,s: float) -> void:
@@ -190,7 +208,7 @@ func build_verge() -> void:
 		mm.set_instance_transform(i,Transform3D(Basis(Vector3.UP,rng.randf_range(0,TAU)).scaled(Vector3.ONE*s),Vector3(x,height_at(x,z)+0.15*s,z)))
 	var n := MultiMeshInstance3D.new()
 	n.multimesh = mm
-	n.material_override = material(Color("#91aa4b"))
+	n.material_override = material(Color("#dbe5ed") if winter else Color("#91aa4b"))
 	add_child(n)
 	for i in range(100):
 		var z := rng.randf_range(0,MAP_LENGTH)
@@ -207,7 +225,7 @@ func reset_ride() -> void:
 	bike.speed = 0.0
 
 func _physics_process(delta: float) -> void:
-	if not is_instance_valid(bike):
+	if loading or not is_instance_valid(bike):
 		return
 	var drive := Input.get_axis("brake", "accelerate")
 	if not Input.is_action_pressed("balance_mode"):
@@ -233,7 +251,7 @@ func _physics_process(delta: float) -> void:
 	else:
 		camera.position = camera.position.lerp(target,1.0-exp(-8.0*delta))
 		camera.look_at(bike.position+fwd*7.0+Vector3.UP*1.2)
-	hud.text = "ALPINE COAST / 1.2 KM\n%02d KM/H  |  C CAMERA  R RESET  ESC MENU" % roundi(speed*3.6)
+	hud.text = ("%s / 1.2 KM\n%02d KM/H  |  C CAMERA  R RESET  ESC MENU" % ["FROSTLAND" if winter else "ALPINE COAST", roundi(speed*3.6)])
 
 const VIEWS := ["Chase", "Cockpit"]
 func _setup_input_map() -> void:
@@ -334,7 +352,7 @@ var _weather: Node
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("pause_ride"):
 		get_tree().change_scene_to_file(MENU_SCENE)
-	elif event.is_action_pressed("next_camera"):
+	elif not loading and event.is_action_pressed("next_camera"):
 		cockpit = not cockpit
 		bike._model.set_cockpit(cockpit)
 		camera.near = .035 if cockpit else .05

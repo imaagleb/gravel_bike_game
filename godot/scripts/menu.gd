@@ -407,7 +407,14 @@ func _set_hardware_visibility() -> void:
 	_hardware_toggle.text = "02 / CLOSE" if _hardware_open else "02 / HARDWARE"
 
 func _start_alpine() -> void:
-	get_tree().change_scene_to_file("res://visual_benchmark/alpine_coast.tscn")
+	_open_map("res://visual_benchmark/alpine_coast.tscn")
 
 func _start_frostland() -> void:
-	get_tree().change_scene_to_file("res://visual_benchmark/frostland.tscn")
+	_open_map("res://visual_benchmark/frostland.tscn")
+
+
+func _open_map(path: String) -> void:
+	var error := get_tree().change_scene_to_file(path)
+	if error != OK:
+		_lbl_hint.show()
+		_lbl_hint.text = "Ошибка загрузки карты: " + error_string(error)
