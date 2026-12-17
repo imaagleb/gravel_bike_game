@@ -1049,21 +1049,22 @@ func _scatter(chunk: Node3D, origin: Vector2, coord: Vector2i, ramp: Ramp) -> vo
 	_add_pilot_plants(chunk, "flowers", flowers, pilot, false)
 	if pilot and not _pilot_assets.meshes.get("undergrowth", []).is_empty():
 		_add_pilot_plants(chunk,"undergrowth",undergrowth,true,false)
-	if pilot:
+	if true:
 		var bank_rng := RandomNumberGenerator.new()
 		bank_rng.seed = hash(coord) + 38191
-		for i in range(280):
+		for i in range(720):
 			if i % 32 == 0 and _budget_used():
 				await _resume_build
 			var local := Vector2(bank_rng.randf_range(0.,63.),bank_rng.randf_range(0.,63.))
 			var world := origin + local
 			var bank := water_distance(world)
-			if not _natural_prop_clear(world) or bank < .35 or bank > 4.5 or _reserved(world.x,world.y,2.) or _clear_for_jump(world,ramp) or _trail_distance(world.x,world.y) < .18:
+			if bank < -2.8 or bank > 4.5 or bridge_offset(world).x < 5. or _reserved(world.x,world.y,2.) or _clear_for_jump(world,ramp) or (bank > 0. and _trail_distance(world.x,world.y) < .18):
 				continue
 			var pos := Vector3(local.x,height_at(world.x,world.y),local.y)
 			var yaw := Basis(Vector3.UP,bank_rng.randf_range(0.,TAU))
-			if bank_rng.randf() < .45:
-				rocks.append(Transform3D(yaw.scaled(Vector3.ONE*bank_rng.randf_range(.18,.48)),pos))
+			if bank_rng.randf() < .65:
+				var radius := bank_rng.randf_range(.12,.55)
+				rocks.append(Transform3D(yaw.scaled_local(Vector3(radius,radius*.55,radius*1.3)),pos-Vector3.UP*.03))
 			elif bank < 2.5 and _color_noise.get_noise_2d(world.x*1.7+240.,world.y*1.7) > .12:
 				sedges.append(Transform3D(yaw.scaled(Vector3.ONE*bank_rng.randf_range(.65,1.15)),pos))
 	_add_instances(chunk, _pilot_rock, rocks)

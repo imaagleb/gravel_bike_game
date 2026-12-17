@@ -48,7 +48,12 @@ void fragment() {
 	vec3 field = mix(meadow, lime, smoothstep(.08, .95, UV.y));
 	field = mix(field, shore, 1. - smoothstep(-9., -4., world.y));
 	field = mix(field, mix(shore, meadow, smoothstep(12., 30., UV2.x)), 1. - smoothstep(65., 165., UV2.x));
-	field = mix(shore, field, smoothstep(0., 2.8, UV2.y));
+	float bank_patch = noise2(world.xz*.85);
+	float bank_edge = UV2.y + (bank_patch-.5)*2.2;
+	vec3 sediment = mix(vec3(.19,.15,.09),vec3(.53,.44,.27),noise2(world.xz*3.4));
+	float pebble = smoothstep(.58,.79,noise2(world.xz*17.));
+	sediment = mix(sediment,vec3(.36,.37,.31),pebble*.75);
+	field = mix(sediment, field, smoothstep(-.1, 2.8, bank_edge));
 	vec2 cell = world.xz * vec2(5., 7.);
 	float seed = hash(floor(cell));
 	vec2 center = .21 + .58 * vec2(hash(floor(cell) + 32.), hash(floor(cell) + 77.));
