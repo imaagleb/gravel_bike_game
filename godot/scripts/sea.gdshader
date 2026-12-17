@@ -14,6 +14,26 @@ float noise2(vec2 p){
  f=f*f*(3.-2.*f);
  return mix(mix(hash21(i),hash21(i+vec2(1.,0.)),f.x),mix(hash21(i+vec2(0.,1.)),hash21(i+vec2(1.,1.)),f.x),f.y);
 }
+// Bounded view-space reflection march; sky fallback for off-screen rays.
+vec4 trace_reflection(vec3 start, vec3 ray, mat4 projection, mat4 inverse_projection) {
+ if (ray.z > -.02) return vec4(0.);
+ for (int i=0;i<24;i++){
+  float k=float(i)+1.;
+  vec3 point=start+ray*(.12*k+.055*k*k);
+  vec4 clip=projection*vec4(point,1.);
+  if(clip.w<=0.) break;
+  vec2 uv=clip.xy/clip.w*.5+.5;
+  if(any(lessThan(uv,vec2(.005)))||any(greaterThan(uv,vec2(.995)))) break;
+  float raw_depth=texture(scene_depth,uv).r;
+  vec4 hit=inverse_projection*vec4(uv*2.-1.,raw_depth,1.);
+  float gap=hit.z/hit.w-point.z;
+  if(gap>=0. && gap<.22+.08*k){
+   float edge=min(min(uv.x,1.-uv.x),min(uv.y,1.-uv.y));
+   return vec4(textureLod(scene_color,uv,0.).rgb,smoothstep(0.,.08,edge)*(1.-smoothstep(17.,24.,k)));
+  }
+ }
+ return vec4(0.);
+}
 void fragment(){
  float bank = max(0.,UV.y);
  vec2 dir = normalize(weather_wind.xz+vec2(.0001,.0002));
@@ -42,11 +62,11 @@ void fragment(){
  float raw = texture(scene_depth,SCREEN_UV).r;
  vec4 behind = INV_PROJECTION_MATRIX*vec4(SCREEN_UV*2.-1.,raw,1.);
  float thickness = max(0.,-behind.z/behind.w+VERTEX.z);
- float depth = min(max(0., ((INV_VIEW_MATRIX * vec4(VERTEX,1.)).y - (INV_VIEW_MATRIX * vec4(behind.xyz/behind.w,1.)).y)),bank*.65+.12);
+ float depth = max(0., (INV_VIEW_MATRIX * vec4(VERTEX,1.)).y - (INV_VIEW_MATRIX * vec4(behind.xyz/behind.w,1.)).y);
  vec3 base = mix(shallows,deep,1.-exp(-depth*.38));
  vec2 refract_uv = clamp(SCREEN_UV+slope*.014*clamp(thickness,0.,1.),vec2(.002),vec2(.998));
  vec3 bottom = textureLod(scene_color,refract_uv,0.).rgb;
- float clear = exp(-depth*.65)*(1.-fresnel)*.94;
+ float clear = exp(-depth*1.35)*(1.-fresnel)*.94;
  vec3 floor_pos = (INV_VIEW_MATRIX * vec4(behind.xyz/behind.w,1.)).xyz;
  float ca = sin(floor_pos.x*8.2+sin(floor_pos.z*5.7+t)*1.6+t*.7);
  float cb = sin(floor_pos.z*9.1+sin(floor_pos.x*6.3-t)*1.5-t*.6);
@@ -56,13 +76,16 @@ void fragment(){
  vec3 reflected = reflect(-VIEW,n);
  vec3 sky_ray = (INV_VIEW_MATRIX*vec4(reflected,0.)).xyz;
  vec3 sky_tint = mix(vec3(.19,.29,.32),vec3(.30,.49,.72),smoothstep(0.,.65,sky_ray.y));
- water = mix(water,sky_tint,fresnel*.65);
+ vec4 reflection = trace_reflection(VERTEX+n*.08,reflected,PROJECTION_MATRIX,INV_PROJECTION_MATRIX);
+ vec3 reflection_color=mix(sky_tint,reflection.rgb,reflection.a);
+ water = mix(water,reflection_color,clamp(.12+fresnel*.88,0.,1.));
  water *= mix(.88,1.10,gust);
  water = mix(water,vec3(.16,.27,.32),fresnel*.12);
  float foam = (1.-smoothstep(.05,.42,abs(bank-.4-.18*sin(a))))*smoothstep(.1,.85,sin(b)*.5+.5)*.48;
  ALBEDO = mix(water,vec3(.76,.83,.77),foam);
  ROUGHNESS = mix(.045,.18,clamp(wind*.28+weather_wet*.35+gust*.25,0.,1.));
  SPECULAR = .85;
- METALLIC = .25;
- ALBEDO *= 1.-fresnel*.12;
+ METALLIC = 0.;
+ ALBEDO *= .65;
+ EMISSION = water*.35;
 }
