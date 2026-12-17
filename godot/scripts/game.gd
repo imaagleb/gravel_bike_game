@@ -133,7 +133,7 @@ func _ready() -> void:
 	add_child(terrain)
 
 	bike = BikeScript.new()
-	bike.position = Vector3(0, terrain.height_at(0.0, 0.0) + 2.0, 0.0)
+	bike.position = terrain.visual_pilot_spawn() if not open_map_on_start else Vector3(0, terrain.height_at(0.0, 0.0) + 2.0, 0.0)
 	# Передаём байку функцию высоты рельефа (страховка от проваливания)
 	bike.ground_height = terrain.riding_height
 	bike.route = terrain.coast

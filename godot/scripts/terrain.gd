@@ -1300,3 +1300,22 @@ func _make_street_lamp(parent: Node3D, p: Vector2, y: float, toward: Vector2, vi
 	root.set_meta("lamp_light",light)
 	root.set_meta("lamp_material",material)
 	root.add_to_group("street_lamps")
+
+
+# Temporary visual review start on the existing island, not a new route.
+const VISUAL_PILOT_CENTER := Vector2(820., 265.)
+func visual_pilot_spawn() -> Vector3:
+	var best := Vector2.ZERO
+	var score := INF
+	for z in range(137,394,2):
+		for x in range(692,949,2):
+			var p := Vector2(x,z)
+			if surface_at(p.x,p.y) != SURFACE_GRAVEL or _reserved(p.x,p.y,3.) or inland(p) < 55.:
+				continue
+			if _trail_distance(p.x,p.y) > .10 or water_distance(p) < 12.:
+				continue
+			var d := p.distance_squared_to(VISUAL_PILOT_CENTER)
+			if d < score:
+				score = d
+				best = p
+	return Vector3(best.x, riding_height(best.x,best.y) + 2.,best.y)
