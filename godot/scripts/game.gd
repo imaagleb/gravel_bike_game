@@ -187,6 +187,7 @@ func _process(delta: float) -> void:
 	var alpine_view := smoothstep(850.,1230.,bike.global_position.x)
 	_weather.advance(delta, bike.global_position, lerpf(102.,245.,alpine_view))
 	_weather.aim(bike.forward_dir())
+	_update_street_lights(delta)
 	hud.update_meter(bike)
 	audio.update(delta, bike.global_position, bike.speed, bike.airborne, _just_jumped, bike.cadence, bike.velocity.y)
 	_just_jumped = false
@@ -951,3 +952,26 @@ func _check_reset() -> void:
 		bike.airborne = false
 		bike.reset_balance()
 		bike.reset_physics_interpolation()
+
+
+var _lamp_timer := 0.0
+func _update_street_lights(delta: float) -> void:
+	_lamp_timer -= delta
+	if _lamp_timer > 0.:
+		return
+	_lamp_timer = .25
+	var hour: float = _weather.hour
+	var darkness := 1. - smoothstep(-.10,.12,sin((hour-6.)*TAU/24.))
+	var nearby: Array[Node3D] = []
+	for lamp in get_tree().get_nodes_in_group("street_lamps"):
+		var light: OmniLight3D = lamp.get_meta("lamp_light")
+		var mat: StandardMaterial3D = lamp.get_meta("lamp_material")
+		mat.emission_energy_multiplier = darkness * 2.
+		light.visible = false
+		if darkness > .02 and lamp.global_position.distance_squared_to(bike.global_position) < 6400.:
+			nearby.append(lamp)
+	nearby.sort_custom(func(a: Node3D,b: Node3D): return a.global_position.distance_squared_to(bike.global_position) < b.global_position.distance_squared_to(bike.global_position))
+	for i in mini(12,nearby.size()):
+		var light: OmniLight3D = nearby[i].get_meta("lamp_light")
+		light.light_energy = darkness * 1.7
+		light.visible = true
