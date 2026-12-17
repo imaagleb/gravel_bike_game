@@ -19,6 +19,7 @@ var transforms := {}
 var materials := {}
 var cockpit := false
 var alpine_style := false
+var winter_style := false
 const ALPINE_PALETTE := {"172138":"222a36","101522":"20242a","edf6ed":"e8edf2","009c92":"487fff","006371":"284d91","d3ff52":"a4c6ff","c9825f":"d5a080","84919e":"a2adb8","183959":"243e60","b68552":"b99a72"}
 var frame_root := Node3D.new()
 var steering_root := Node3D.new()
@@ -101,7 +102,10 @@ func _wheel(z: float) -> void:
 		ring.inner_radius = [.295, .297, .279][i]
 		ring.rings = 48
 		ring.ring_segments = 8
-		_part(hub, ring, [RUBBER, "b68552", INK][i], Vector3.ZERO).rotation.z = PI / 2
+		var tyre := _part(hub, ring, [RUBBER, "b68552", INK][i], Vector3.ZERO)
+		tyre.rotation.z = PI / 2
+		if winter_style and i == 0:
+			tyre.scale.y = 1.65
 	_tube(hub, Vector3.LEFT * .06, Vector3.RIGHT * .06, .024, ALLOY)
 	for i in 16:
 		var tip := Vector3.UP.rotated(Vector3.RIGHT, TAU * i / 16) * .289

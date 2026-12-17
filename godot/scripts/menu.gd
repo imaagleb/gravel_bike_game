@@ -78,7 +78,9 @@ func _ready() -> void:
 	_technical(ui, "02 / ALPINE COAST · STYLIZED / 1.2 KM", 65, 462, 13, MINT)
 	_play = _button(ui, "Original Island  →", Rect2(64, 322, 410, 60), _start_ride, true)
 	_routes = _button(ui, "Маршруты · 16  →", Rect2(64, 390, 410, 48), _start_ride.bind(true))
-	_button(ui, "Alpine Coast  →", Rect2(64, 486, 410, 68), _start_alpine)
+	_button(ui, "Alpine Coast  →", Rect2(64, 486, 410, 48), _start_alpine)
+	_technical(ui, "03 / FROSTLAND · WINTER", 65, 548, 13, MINT)
+	_button(ui, "Frostland  →", Rect2(64, 570, 410, 48), _start_frostland)
 	_play.name = "Play"
 	_exit = _button(ui, "Выйти из игры", Rect2(0, 0, 200, 46), _quit_game)
 	_exit.name = "Exit"
@@ -406,3 +408,6 @@ func _set_hardware_visibility() -> void:
 
 func _start_alpine() -> void:
 	get_tree().change_scene_to_file("res://visual_benchmark/alpine_coast.tscn")
+
+func _start_frostland() -> void:
+	get_tree().change_scene_to_file("res://visual_benchmark/frostland.tscn")
