@@ -71,6 +71,7 @@ var _sandstone: SphereMesh
 var _log := CylinderMesh.new()
 var _mushroom_stem := CylinderMesh.new()
 var _mushroom_cap := SphereMesh.new()
+var _meadow_carpet: ArrayMesh
 var _water_material := ShaderMaterial.new()
 var coast: CoastRoute
 
@@ -1017,24 +1018,29 @@ func _scatter(chunk: Node3D, origin: Vector2, coord: Vector2i, ramp: Ramp) -> vo
 	for species in bushes:
 		_add_pilot_plants(chunk, species, bushes[species], pilot)
 	if pilot:
+		grass.clear()
 		# Separate visual RNG: never change existing obstacle or tree placement.
 		var detail_rng := RandomNumberGenerator.new()
 		detail_rng.seed = hash(coord) + 17421
-		for i in range([1800,4200,7000][Graphics.foliage] if not _pilot_assets.meshes.get("grass", []).is_empty() else 2600):
+		var spacing := float([.85,.60,.45][Graphics.foliage])
+		var side := ceili(64./spacing)
+		for i in range(side*side):
 			if i % 64 == 0 and _budget_used():
 				await _resume_build
-			var local := Vector2(detail_rng.randf_range(0.,63.),detail_rng.randf_range(0.,63.))
+			var local := Vector2((i % side + detail_rng.randf_range(.15,.85))*spacing,(floori(float(i)/side)+detail_rng.randf_range(.15,.85))*spacing)
+			if local.x >= 64. or local.y >= 64.:
+				continue
 			var world := origin + local
 			if surface_at(world.x,world.y) != SURFACE_GRASS or _reserved(world.x,world.y,1.) or _clear_for_jump(world,ramp) or water_distance(world)<1.2 or inland(world)<20.:
 				continue
 			var patch := _color_noise.get_noise_2d(world.x*2.5,world.y*2.5)
-			if patch < -.15:
+			if patch < -.65:
 				continue
 			var pos := Vector3(local.x,height_at(world.x,world.y)+.015,local.y)
-			var size := detail_rng.randf_range(.65,1.3)
+			var size := detail_rng.randf_range(.85,1.25)
 			var yaw := Basis(Vector3.UP,detail_rng.randf_range(0.,TAU))
 			grass.append(Transform3D(yaw.scaled(Vector3.ONE*size),pos))
-			if i % 19 == 0 and patch > .15:
+			if i % 97 == 0 and patch > .15:
 				flowers.append(Transform3D(yaw,pos))
 		flowers = flowers.filter(func(t: Transform3D): return _color_noise.get_noise_2d(origin.x+t.origin.x,origin.y+t.origin.z) > .05)
 	_add_pilot_plants(chunk, "flowers", flowers, pilot, false)
@@ -1062,8 +1068,8 @@ func _scatter(chunk: Node3D, origin: Vector2, coord: Vector2i, ramp: Ramp) -> vo
 	_add_instances(chunk, _log, logs)
 	_add_instances(chunk, _mushroom_stem, stems)
 	_add_instances(chunk, _mushroom_cap, caps)
-	if pilot and not _pilot_assets.meshes.get("grass", []).is_empty():
-		_add_pilot_plants(chunk, "grass", grass, true, false)
+	if pilot:
+		_add_meadow_carpet(chunk,grass)
 	else:
 		_add_instances(chunk, _pilot_grass if pilot else _grass_mesh, grass, false)
 	_add_instances(chunk, _plants["reeds"], reeds, false)
@@ -1445,3 +1451,35 @@ func _build_pilot_rock() -> ArrayMesh:
 	st.generate_normals()
 	st.set_material(_prop_material(Color("#929da7")))
 	return st.commit()
+
+func _add_meadow_carpet(chunk: Node3D, poses: Array) -> void:
+	if _meadow_carpet == null:
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 71023
+		for i in range(13):
+			var a := rng.randf_range(0.,TAU)
+			var root := Vector3(rng.randf_range(-.34,.34),0.,rng.randf_range(-.34,.34))
+			var axis := Vector3(cos(a),0.,sin(a))
+			var lean := Vector3(-axis.z,0.,axis.x)*rng.randf_range(.04,.13)
+			var h := rng.randf_range(.09,.24)
+			var w := rng.randf_range(.018,.038)
+			var c := Color("#487d35").lerp(Color("#83aa48"),rng.randf())
+			var points := [root-axis*w,root+axis*w,root+Vector3.UP*h*.55+lean*.35-axis*w*.6,root+Vector3.UP*h*.55+lean*.35+axis*w*.6,root+Vector3.UP*h+lean]
+			for j in [0,1,2,2,1,3,2,3,4]:
+				st.set_color(c.darkened(.25) if j < 2 else c)
+				st.set_normal(Vector3.UP)
+				st.add_vertex(points[j])
+		_meadow_carpet = st.commit()
+		var mat := ShaderMaterial.new()
+		mat.shader = preload("res://scripts/meadow_carpet.gdshader")
+		_meadow_carpet.surface_set_material(0,mat)
+	var cells: Dictionary = {}
+	for pose in poses:
+		var cell := Vector2i(floori(pose.origin.x/16.),floori(pose.origin.z/16.))
+		if not cells.has(cell):
+			cells[cell] = []
+		cells[cell].append(pose)
+	for cell in cells:
+		_add_instances(chunk,_meadow_carpet,cells[cell],false,float([32,48,64][Graphics.foliage]))
