@@ -14,6 +14,7 @@ const GRID_STEP := 2
 const MOUNTAIN_START := 1024
 const ALPINE_STEP := 1
 const CHUNK_RADIUS := 1
+const HORIZON_RADIUS := 6
 const ISLAND_RADIUS := 2000.0
 const SEA_LEVEL := -16.
 const BEACH_MARGIN := 2.5
@@ -197,7 +198,7 @@ func _stream_tile(coord: Vector2i, distant: bool) -> void:
 		var tile := await _build_horizon(coord)
 		_pending_horizon.erase(coord)
 		var offset := (coord - _center).abs()
-		if _center.x >= 10 and maxi(offset.x, offset.y) <= 4 and not _nearby(coord):
+		if maxi(offset.x, offset.y) <= HORIZON_RADIUS and not _nearby(coord):
 			_horizon[coord] = tile
 			add_child(tile)
 		else:
@@ -221,7 +222,7 @@ func _stream_tile(coord: Vector2i, distant: bool) -> void:
 # the 2 m vertex spacing so the two mesh resolutions meet without cracks.
 func _update_horizon(center: Vector2i) -> void:
 	_pending_horizon.clear()
-	var radius := 4 if center.x >= 10 else 0
+	var radius := HORIZON_RADIUS
 	for coord in _horizon.keys():
 		var offset: Vector2i = coord-center
 		if maxi(absi(offset.x),absi(offset.y)) > radius or radius == 0:

@@ -333,8 +333,8 @@ func _setup_world() -> void:
 	env.fog_enabled = true
 	env.fog_mode = Environment.FOG_MODE_DEPTH
 	env.fog_light_color = Color(.58, .77, .87)
-	env.fog_depth_begin = 85.0
-	env.fog_depth_end = 340.0
+	env.fog_depth_begin = 150.0
+	env.fog_depth_end = 470.0
 	env.fog_depth_curve = 1.0
 	# Keep the haze on the distant terrain but off the sky dome: with the default
 	# 1.0 the sky background is painted solid fog colour and the sun + clouds
