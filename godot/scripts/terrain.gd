@@ -1038,6 +1038,23 @@ func _scatter(chunk: Node3D, origin: Vector2, coord: Vector2i, ramp: Ramp) -> vo
 				flowers.append(Transform3D(yaw,pos))
 		flowers = flowers.filter(func(t: Transform3D): return _color_noise.get_noise_2d(origin.x+t.origin.x,origin.y+t.origin.z) > .05)
 	_add_pilot_plants(chunk, "flowers", flowers, pilot, false)
+	if pilot:
+		var bank_rng := RandomNumberGenerator.new()
+		bank_rng.seed = hash(coord) + 38191
+		for i in range(280):
+			if i % 32 == 0 and _budget_used():
+				await _resume_build
+			var local := Vector2(bank_rng.randf_range(0.,63.),bank_rng.randf_range(0.,63.))
+			var world := origin + local
+			var bank := water_distance(world)
+			if bank < .35 or bank > 4.5 or _reserved(world.x,world.y,2.) or _clear_for_jump(world,ramp) or _trail_distance(world.x,world.y) < .18:
+				continue
+			var pos := Vector3(local.x,height_at(world.x,world.y),local.y)
+			var yaw := Basis(Vector3.UP,bank_rng.randf_range(0.,TAU))
+			if bank_rng.randf() < .45:
+				rocks.append(Transform3D(yaw.scaled(Vector3.ONE*bank_rng.randf_range(.18,.48)),pos))
+			elif bank < 2.5:
+				reeds.append(Transform3D(yaw.scaled(Vector3.ONE*bank_rng.randf_range(.65,1.15)),pos))
 	_add_instances(chunk, _pilot_rock if pilot else _rock, rocks)
 	_add_instances(chunk, _sandstone, sandstone)
 	_add_instances(chunk, _plants["cactus"], cacti)

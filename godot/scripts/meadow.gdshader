@@ -122,5 +122,8 @@ void fragment() {
 	float det = dot(dpdx,r1);
 	vec3 grad = sign(det)*(dFdx(bump)*r1+dFdy(bump)*r2);
 	NORMAL = normalize(NORMAL*max(abs(det),.000001)-grad*.018*pilot*fade);
-	ROUGHNESS = 1.;
+	float bank_distance = min(UV2.x,UV2.y);
+	float wet_bank = (1.-smoothstep(.15,2.4,bank_distance)) * smoothstep(-.4,.05,bank_distance);
+	ALBEDO *= mix(vec3(1.),vec3(.65,.69,.67),wet_bank*.7);
+	ROUGHNESS = mix(1.,.56,wet_bank);
 }
