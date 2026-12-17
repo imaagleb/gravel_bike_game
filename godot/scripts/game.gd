@@ -183,7 +183,7 @@ func _process(delta: float) -> void:
 	var alpine_view := smoothstep(850.,1230.,bike.global_position.x)
 	_ride_env.fog_depth_end = lerpf(102.,245.,alpine_view)
 	hud.update_meter(bike)
-	audio.update(delta, bike.global_position, bike.speed, bike.airborne, _just_jumped)
+	audio.update(delta, bike.global_position, bike.speed, bike.airborne, _just_jumped, bike.cadence, bike.velocity.y)
 	_just_jumped = false
 
 
