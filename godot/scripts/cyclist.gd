@@ -18,6 +18,8 @@ var bones := {}
 var transforms := {}
 var materials := {}
 var cockpit := false
+var alpine_style := false
+const ALPINE_PALETTE := {"172138":"222a36","101522":"20242a","edf6ed":"e8edf2","009c92":"487fff","006371":"284d91","d3ff52":"a4c6ff","c9825f":"d5a080","84919e":"a2adb8","183959":"243e60","b68552":"b99a72"}
 var frame_root := Node3D.new()
 var steering_root := Node3D.new()
 const STEER_PIVOT := Vector3(0, .924, .44)
@@ -42,9 +44,11 @@ func _ready() -> void:
 func _part(parent: Node3D, mesh: Mesh, color: String, pos: Vector3) -> MeshInstance3D:
 	if not materials.has(color):
 		var mat := StandardMaterial3D.new()
-		mat.albedo_color = Color(color)
+		mat.albedo_color = Color(ALPINE_PALETTE.get(color,color) if alpine_style else color)
 		mat.roughness = .32 if color in [ALLOY, ICE, JADE] else .72
 		mat.metallic = .65 if color == ALLOY else 0.0
+		if alpine_style:
+			mat.roughness = .42 if color == ALLOY else .78
 		materials[color] = mat
 	var node := MeshInstance3D.new()
 	node.mesh = mesh
@@ -56,8 +60,8 @@ func _part(parent: Node3D, mesh: Mesh, color: String, pos: Vector3) -> MeshInsta
 
 func _oval(parent: Node3D, pos: Vector3, radii: Vector3, color: String) -> Node3D:
 	var mesh := SphereMesh.new()
-	mesh.radial_segments = 16
-	mesh.rings = 8
+	mesh.radial_segments = 10 if alpine_style else 16
+	mesh.rings = 6 if alpine_style else 8
 	var node := _part(parent, mesh, color, pos)
 	node.scale = radii * 2.0
 	return node
@@ -72,7 +76,7 @@ func _axis(direction: Vector3) -> Basis:
 
 func _tube(parent: Node3D, a: Vector3, b: Vector3, r: float, color: String, end := -1.0) -> Node3D:
 	var mesh := CylinderMesh.new()
-	mesh.radial_segments = 12
+	mesh.radial_segments = 8 if alpine_style else 12
 	mesh.height = a.distance_to(b)
 	mesh.bottom_radius = r
 	mesh.top_radius = r if end < 0 else end
@@ -122,6 +126,11 @@ func _frame() -> void:
 	_tube(steering_root, Vector3(-.21, .94, .535), Vector3(.21, .94, .535), .014, INK)
 	_tube(frame_root, BB + Vector3.LEFT * .074, BB + Vector3.RIGHT * .074, .019, ALLOY)
 	_tube(frame_root, BB + Vector3.LEFT * .059, BB + Vector3.LEFT * .065, .092, INK)
+	if alpine_style:
+		var bottle := _tube(frame_root,Vector3(0,.47,.12),Vector3(0,.64,.27),.036,ICE)
+		_tube(frame_root,Vector3(0,.64,.27),Vector3(0,.67,.297),.025,DARK)
+		for side in SIDES:
+			_tube(steering_root,Vector3(.21*side,.952,.59),Vector3(.21*side,.865,.64),.012,ALLOY)
 	for side in SIDES:
 		var rear := Vector3(.054 * side, .34, -.44)
 		_tube(frame_root, rear, BB, .014, DARK)
@@ -163,7 +172,7 @@ func _body() -> void:
 	var panel := _part(jersey, bib, ICE, Vector3(0, .326, -.136))
 	panel.rotation.x = -.16
 	var number := Label3D.new()
-	number.text = "27"
+	number.text = "GL" if alpine_style else "27"
 	number.font_size = 64
 	number.pixel_size = .00155
 	number.outline_size = 0
@@ -171,6 +180,11 @@ func _body() -> void:
 	number.rotation.y = PI
 	number.position.z = -.006
 	panel.add_child(number)
+	if alpine_style:
+		for side in SIDES:
+			var pocket := BoxMesh.new()
+			pocket.size = Vector3(.075,.085,.018)
+			_part(jersey,pocket,DARK,Vector3(.048*side,.19,-.12))
 	_tube(jersey, Vector3(0, .51, 0), Vector3(0, .65, -.044), .071, SKIN)
 	var head := _bone("Head", "Spine")
 	_oval(head, Vector3.ZERO, Vector3(.096, .126, .105), SKIN)
@@ -180,6 +194,9 @@ func _body() -> void:
 	_oval(head, Vector3(0, .076, -.01), Vector3(.125, .09, .159), INK)
 	for i in range(-2, 3):
 		_oval(head, Vector3(.046 * i, .117 - .01 * i * i, -.015), Vector3(.032, .06, .158 - .012 * i * i), ICE if i else LIME)
+	if alpine_style:
+		for i in [-1,0,1]:
+			_oval(head,Vector3(.052*i,.163-.012*absf(i),.015),Vector3(.014,.008,.055),INK)
 	for side in SIDES:
 		var buckle := Vector3(.098 * side, -.052, .006)
 		_tube(head, Vector3(.115 * side, .065, -.064), buckle, .008, INK)

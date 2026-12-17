@@ -72,6 +72,7 @@ var ground_height: Callable = func(_x: float, _z: float) -> float: return 0.0
 
 # --- Node references ---------------------------------------------------------
 var _model: Cyclist
+var alpine_style := false
 
 
 func _ready() -> void:
@@ -87,6 +88,7 @@ func forward_dir() -> Vector3:
 # --- Visuals -----------------------------------------------------------------
 func _build_visuals() -> void:
 	_model = Cyclist.new()
+	_model.alpine_style = alpine_style
 	add_child(_stunt)
 	_stunt.add_child(_support)
 	_support.add_child(_model)

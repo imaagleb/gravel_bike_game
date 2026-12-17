@@ -125,6 +125,7 @@ func _ready() -> void:
 			rail.look_at(q)
 	build_verge()
 	bike = Bike.new()
+	bike.alpine_style = true
 	bike.ground_height = height_at
 	bike.manual_drive = not _trainer_ride
 	add_child(bike)
