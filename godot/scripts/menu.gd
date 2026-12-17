@@ -52,12 +52,12 @@ func _ready() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	add_child(preview)
 	var display := SystemFont.new()
-	display.multichannel_signed_distance_field = true
-	(mono as SystemFont).multichannel_signed_distance_field = true
+	display.multichannel_signed_distance_field = false
+	(mono as SystemFont).multichannel_signed_distance_field = false
 	display.font_names = PackedStringArray(["Space Grotesk", "Segoe UI", "Arial"])
 	bold.base_font = display
 	(mono as SystemFont).font_names = PackedStringArray(["IBM Plex Mono", "Consolas", "DejaVu Sans Mono"])
-	bold.variation_embolden = .75
+	bold.variation_embolden = .25
 	add_child(ui)
 	ui.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ui.draw.connect(_art)
@@ -65,33 +65,28 @@ func _ready() -> void:
 	header.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	header.add_theme_stylebox_override("panel", _style(Color("101319d9"), Color("ffffff30"), 0))
 	var logo := TextureRect.new()
-	logo.texture = preload("res://graveloop.svg")
-	logo.position = Vector2(46, 22)
-	logo.size = Vector2(44, 44)
 	logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	logo.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	header.add_child(logo)
-	_text(header, "graveloop.", 102, 24, 28, TEXT, true)
-	_button(header, "GRAPHICS", Rect2(315, 20, 145, 48), _toggle_graphics)
-	_hardware_toggle = _button(header, "02 / HARDWARE", Rect2(475, 20, 180, 48), _toggle_hardware)
-	_hardware_toggle.add_theme_font_override("font", mono)
-	hardware_title = _technical(ui, "02 / ПОДКЛЮЧЕНИЕ УСТРОЙСТВ", 0, 0, 13, TEXT)
-	view_title = _technical(ui, "CAMERA / VIEW", 0, 0, 12, TEXT)
-	_technical(ui, "01 / RIDE MODE", 64, 184, 15, LIME)
-	_text(ui, "Выбор карты", 60, 218, 48, TEXT, true)
-	_technical(ui, "01 / ORIGINAL ISLAND · CLASSIC", 65, 298, 13, MINT)
-	_technical(ui, "02 / ALPINE COAST · STYLIZED / 1.2 KM", 65, 462, 13, MINT)
-	_play = _button(ui, "Original Island  →", Rect2(64, 322, 410, 60), _start_ride, true)
-	_routes = _button(ui, "Маршруты · 16  →", Rect2(64, 390, 410, 48), _start_ride.bind(true))
-	_button(ui, "Alpine Coast  →", Rect2(64, 486, 410, 48), _start_alpine)
-	_technical(ui, "03 / FROSTLAND · WINTER", 65, 548, 13, MINT)
-	_button(ui, "Frostland  →", Rect2(64, 570, 410, 48), _start_frostland)
+	logo.texture = preload("res://menu_mark.svg")
+	logo.position = Vector2(48, 30)
+	logo.size = Vector2(40, 26)
+	_text(header, "graveloop.", 100, 25, 28, TEXT, true)
+	_button(header, "Графика", Rect2(315, 20, 145, 48), _toggle_graphics)
+	_hardware_toggle = _button(header, "Устройства", Rect2(475, 20, 180, 48), _toggle_hardware)
+	hardware_title = _text(ui, "Подключение устройств", 0, 0, 16, TEXT)
+	view_title = _text(ui, "Камера", 0, 0, 14, TEXT)
+	_text(ui, "Выбор карты", 64, 158, 42, TEXT, true)
+	_play = _button(ui, "Original Island", Rect2(64, 240, 410, 64), _start_ride, true)
+	_routes = _button(ui, "Маршруты · 16", Rect2(64, 314, 410, 48), _start_ride.bind(true))
+	_button(ui, "Alpine Coast", Rect2(64, 382, 410, 60), _start_alpine)
+	_button(ui, "Frostland", Rect2(64, 462, 410, 60), _start_frostland)
 	_play.name = "Play"
 	_exit = _button(ui, "Выйти из игры", Rect2(0, 0, 200, 46), _quit_game)
 	_exit.name = "Exit"
 	_account = _button(ui, "Аккаунт", Rect2(0, 0, 200, 46), _open_account)
-	_account.text = str(Account.profile.get("display_name", "03 / ACCOUNT")).left(22)
-	_account.add_theme_font_override("font", mono)
+	_account.text = str(Account.profile.get("display_name", "Аккаунт")).left(22)
 	_lbl_hint = _text(ui, "", 65, 607, 14, MUTED)
 	_controls = _text(ui, "", 65, 645, 14, TEXT)
 	_controls.hide()
@@ -282,7 +277,7 @@ func _button(parent: Control, title: String, rect: Rect2, action: Callable, prim
 	for state in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
 		btn.add_theme_color_override(state, INK if primary else TEXT)
 	var fill := LIME if primary else Color("202631")
-	var radius := 0
+	var radius := 6
 	for state in ["normal", "hover", "pressed", "disabled"]:
 		var c := fill
 		if state == "hover": c = fill.lightened(.18)
@@ -306,7 +301,6 @@ func _art() -> void:
 	var shadow := Color(INK,.66)
 	var clear := Color(INK,0)
 	ui.draw_polygon(PackedVector2Array([Vector2(0,h-140),Vector2(w,h-140),Vector2(w,h),Vector2(0,h)]), PackedColorArray([clear,clear,shadow,shadow]))
-	ui.draw_line(Vector2(64,145),Vector2(474,145),Color(TEXT,.25),1)
 
 
 func _on_cadence_pressed() -> void:
@@ -412,7 +406,7 @@ func _toggle_hardware() -> void:
 func _set_hardware_visibility() -> void:
 	for node in [_device, _cadence_panel, _bar_panel, _control_panel, hardware_title]:
 		node.visible = _hardware_open
-	_hardware_toggle.text = "02 / CLOSE" if _hardware_open else "02 / HARDWARE"
+	_hardware_toggle.text = "Закрыть" if _hardware_open else "Устройства"
 
 func _start_alpine() -> void:
 	_open_map("res://visual_benchmark/alpine_coast.tscn")
@@ -450,8 +444,7 @@ func _graphics_option(title: String, labels: Array, selected: int, y: int, actio
 func _build_graphics() -> void:
 	_panel(_graphics_panel,Vector2(580,540))
 	_graphics_panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	_text(_graphics_panel,"04 / GRAPHICS",24,18,15,LIME)
-	_text(_graphics_panel,"Настройки графики",24,42,30,TEXT,true)
+	_text(_graphics_panel,"Настройки графики",24,28,30,TEXT,true)
 	var scales := [.5,.67,.75,.85,1.]
 	var nearest := 0
 	for i in scales.size():
