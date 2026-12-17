@@ -50,6 +50,10 @@ var _outside_time := 0.
 var _lock_balance := false
 var _key_lean := 0.
 var _stunt := Node3D.new()
+var style_kind := ""
+var style_time := 0.0
+var style_side := 1.0
+var style_duration := .65
 
 # --- Animation state ---------------------------------------------------------
 var _pedal_angle := 0.0
@@ -232,6 +236,9 @@ func reset_balance() -> void:
 
 
 func _clear_trick() -> void:
+	style_kind = ""
+	style_time = 0.0
+	_model.set_air_style(0., 0.)
 	trick = Trick.NONE
 	air_yaw = 0.
 	air_pitch = 0.
@@ -242,6 +249,13 @@ func _clear_trick() -> void:
 
 
 func _land_rotation() -> void:
+	if not style_kind.is_empty():
+		if style_time >= style_duration:
+			trick_landed.emit(style_kind)
+		else:
+			speed *= .8
+			trick_landed.emit("Незавершённый " + style_kind)
+		return
 	if trick == Trick.NONE:
 		return
 	heading = wrapf(heading + air_yaw, -PI, PI)
@@ -266,6 +280,20 @@ func rotation_text() -> String:
 
 
 func _update_trick(delta: float) -> void:
+	if trick == Trick.NONE and style_kind.is_empty():
+		if Input.is_action_just_pressed("moto_whip"):
+			style_kind = "Moto Whip"
+			style_duration = .65
+		elif Input.is_action_just_pressed("x_up"):
+			style_kind = "X-Up"
+			style_duration = .72
+		if not style_kind.is_empty():
+			style_side = -1. if steer < -.1 else 1.
+	if not style_kind.is_empty():
+		style_time = minf(style_time + delta, style_duration)
+		var amount := sin(PI * style_time / style_duration)
+		_model.set_air_style(style_side * amount * .85 if style_kind == "Moto Whip" else 0., style_side * amount * PI if style_kind == "X-Up" else 0.)
+		return
 	var stick := Input.get_axis("stick_back", "stick_forward")
 	# A held throttle must not start a frontflip at takeoff.
 	if not manual_drive or stick <= .05 or Input.is_action_pressed("balance_mode"):
