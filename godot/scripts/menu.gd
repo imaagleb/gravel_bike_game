@@ -14,6 +14,7 @@ var preview := Preview.new()
 var ui := Control.new()
 var _play: Button
 var _routes: Button
+var _exit: Button
 var _btn_trainer: Button
 var _btn_cadence: Button
 var _lbl_cadence: Label
@@ -62,6 +63,8 @@ func _ready() -> void:
 	_play = _button(ui, "Начать заезд", Rect2(64, 515, 230, 72), _start_ride, true)
 	_routes = _button(ui, "Маршруты · 16", Rect2(304, 515, 170, 72), _start_ride.bind(true))
 	_play.name = "Play"
+	_exit = _button(ui, "Выйти из игры", Rect2(0, 0, 200, 46), _quit_game)
+	_exit.name = "Exit"
 	_lbl_hint = _text(ui, "", 65, 598, 15, MUTED)
 	_controls = _text(ui, "", 65, 650, 15, TEXT)
 	Input.joy_connection_changed.connect(_update_controls)
@@ -151,6 +154,7 @@ func _layout() -> void:
 	_bar_panel.position = _device.position + Vector2(0, 180)
 	_control_panel.position = _device.position + Vector2(0, 278)
 	_views.position = Vector2(ui.size.x - 252, ui.size.y - 91)
+	_exit.position = Vector2(ui.size.x - 252, ui.size.y - 151)
 	ui.queue_redraw()
 	preview.frame_rider(_angle, size.aspect())
 
@@ -343,6 +347,10 @@ func _on_trainer_pressed() -> void:
 		Trainer.stop()
 	else:
 		Trainer.start(_find_bridge_exe())
+
+
+func _quit_game() -> void:
+	get_tree().quit()
 
 
 func _start_ride(routes := false) -> void:
