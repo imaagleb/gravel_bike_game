@@ -29,7 +29,7 @@ vec4 trace_reflection(vec3 start, vec3 ray, mat4 projection, mat4 inverse_projec
   float gap=hit.z/hit.w-point.z;
   if(gap>=0. && gap<.22+.08*k){
    float edge=min(min(uv.x,1.-uv.x),min(uv.y,1.-uv.y));
-   return vec4(textureLod(scene_color,uv,0.).rgb,smoothstep(0.,.08,edge)*(1.-smoothstep(17.,24.,k)));
+   return vec4(textureLod(scene_color,uv,clamp(weather_wind.y*.65+weather_wet*.7,0.,2.)).rgb,smoothstep(0.,.08,edge)*(1.-smoothstep(20.,24.,k)));
   }
  }
  return vec4(0.);
@@ -66,7 +66,7 @@ void fragment(){
  vec3 base = mix(shallow,deep,1.-exp(-depth*.38));
  vec2 refract_uv = clamp(SCREEN_UV+slope*.014*clamp(thickness,0.,1.),vec2(.002),vec2(.998));
  vec3 bottom = textureLod(scene_color,refract_uv,0.).rgb;
- float clear = exp(-depth*1.35)*(1.-fresnel)*.94;
+ float clear = exp(-depth*.95)*(1.-fresnel)*.94;
  vec3 floor_pos = (INV_VIEW_MATRIX * vec4(behind.xyz/behind.w,1.)).xyz;
  float ca = sin(floor_pos.x*8.2+sin(floor_pos.z*5.7+t)*1.6+t*.7);
  float cb = sin(floor_pos.z*9.1+sin(floor_pos.x*6.3-t)*1.5-t*.6);
@@ -78,7 +78,7 @@ void fragment(){
  vec3 sky_tint = mix(vec3(.19,.29,.32),vec3(.30,.49,.72),smoothstep(0.,.65,sky_ray.y));
  vec4 reflection = trace_reflection(VERTEX+n*.08,reflected,PROJECTION_MATRIX,INV_PROJECTION_MATRIX);
  vec3 reflection_color=mix(sky_tint,reflection.rgb,reflection.a);
- water = mix(water,reflection_color,clamp(.12+fresnel*.88,0.,1.));
+ water = mix(water,reflection_color,clamp(.08+fresnel*.92+reflection.a*.12,0.,1.));
  water *= mix(.88,1.10,gust);
  water = mix(water,vec3(.16,.27,.32),fresnel*.12);
  // Two travelling wave trains with slowly varying local envelopes.
