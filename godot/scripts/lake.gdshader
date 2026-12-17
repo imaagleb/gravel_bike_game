@@ -38,7 +38,7 @@ void fragment(){
  vec3 n = normalize((VIEW_MATRIX*vec4(-slope.x,1.,-slope.y,0.)).xyz);
  if (!FRONT_FACING) { n = -n; }
  NORMAL = n;
- float fresnel = pow(1.-clamp(dot(n,VIEW),0.,1.),4.);
+ float fresnel = .02+.98*pow(1.-clamp(dot(n,VIEW),0.,1.),5.);
  float raw = texture(scene_depth,SCREEN_UV).r;
  vec4 behind = INV_PROJECTION_MATRIX*vec4(SCREEN_UV*2.-1.,raw,1.);
  float thickness = max(0.,-behind.z/behind.w+VERTEX.z);
@@ -47,12 +47,18 @@ void fragment(){
  vec2 refract_uv = clamp(SCREEN_UV+slope*.014*clamp(thickness,0.,1.),vec2(.002),vec2(.998));
  vec3 bottom = textureLod(scene_color,refract_uv,0.).rgb;
  float clear = exp(-depth*1.2)*(1.-fresnel)*.78;
+ vec3 floor_pos = (INV_VIEW_MATRIX * vec4(behind.xyz/behind.w,1.)).xyz;
+ float ca = sin(floor_pos.x*8.2+sin(floor_pos.z*5.7+t)*1.6+t*.7);
+ float cb = sin(floor_pos.z*9.1+sin(floor_pos.x*6.3-t)*1.5-t*.6);
+ float caustic = pow(clamp(1.-abs(ca+cb)*.5,0.,1.),9.)*exp(-depth*1.8)*(1.-clamp(weather_wet,0.,1.));
+ bottom *= 1.+caustic*.24;
  vec3 water = mix(base,bottom,clear);
  water *= mix(.88,1.10,gust);
  water = mix(water,vec3(.16,.27,.32),fresnel*.12);
  float foam = (1.-smoothstep(.02,.16,abs(bank-.12-.04*sin(a))))*smoothstep(.65,.95,sin(b)*.5+.5)*.12;
  ALBEDO = mix(water,vec3(.76,.83,.77),foam);
- ROUGHNESS = mix(.075,.23,clamp(wind*.28+weather_wet*.35+gust*.25,0.,1.));
+ ROUGHNESS = mix(.045,.18,clamp(wind*.28+weather_wet*.35+gust*.25,0.,1.));
  SPECULAR = .5;
  METALLIC = 0.;
+ ALBEDO *= 1.-fresnel*.22;
 }

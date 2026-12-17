@@ -24,7 +24,7 @@ func _ready() -> void:
 	add_child(_trick)
 	_trick.set_anchors_preset(Control.PRESET_CENTER_TOP)
 	_trick.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_trick.add_theme_color_override("font_color", Color("d3ff52"))
+	_trick.add_theme_color_override("font_color", Color("487fff"))
 	_trick.add_theme_font_size_override("font_size", 32)
 	_trick.offset_left = -280
 	_trick.offset_right = 280
@@ -42,10 +42,10 @@ func _ready() -> void:
 
 func _setup_panel() -> void:
 	var box := StyleBoxFlat.new()
-	box.bg_color = Color("0a222bed")
-	box.set_corner_radius_all(17)
+	box.bg_color = Color("101319e8")
+	box.set_corner_radius_all(20)
 	box.set_border_width_all(1)
-	box.border_color = Color("ffffff36")
+	box.border_color = Color("344153")
 	box.shadow_size = 5
 	box.shadow_offset = Vector2(0, 3)
 	box.shadow_color = Color("00000035")
@@ -64,10 +64,10 @@ func _setup_panel() -> void:
 			line.position = Vector2(x, 14)
 			line.size = Vector2(1, 38)
 			_panel.add_child(line)
-		var caption := _readout(x, 8, width, 12, Color("a9c5cc"))
+		var caption := _readout(x, 8, width, 12, Color("a4b5cc"))
 		caption.text = titles[i]
 		_values.append(_readout(x, 24, width, 23 if i < 3 else 20,
-			Color("d3ff52") if i < 3 else Color.WHITE))
+			Color("487fff") if i < 3 else Color.WHITE))
 	get_viewport().size_changed.connect(_layout_panel)
 	_layout_panel()
 
@@ -139,8 +139,8 @@ func _draw_meter() -> void:
 	if not _rider:
 		return
 	var font := ThemeDB.fallback_font
-	var ink := Color("10252c",.91)
-	var lime := Color("d3ff52")
+	var ink := Color("101319",.91)
+	var lime := Color("487fff")
 	if _rider.airborne:
 		var angles: String = _rider.rotation_text()
 		if angles.is_empty():
@@ -162,7 +162,7 @@ func _draw_meter() -> void:
 		hint = "Разгонитесь"
 	var y: float = 109. - _rider.balance_input * 94.
 	var dot := Color.WHITE
-	_meter.draw_rect(Rect2(51,3,34,212),ink)
+	_rounded_meter(Rect2(51,3,34,212),ink,16)
 	_meter.draw_line(Vector2(54,109),Vector2(82,109),Color.WHITE,1.)
 	if active:
 		var goal: float = 109. - _rider.balance_target * 94.
@@ -172,9 +172,15 @@ func _draw_meter() -> void:
 			dot = Color("ff835c")
 	else:
 		for side in [-1,1]:
-			_meter.draw_rect(Rect2(55,93+side*58,26,32),Color("92b957"))
+			_meter.draw_rect(Rect2(55,93+side*58,26,32),Color("4265a8"))
 	_meter.draw_circle(Vector2(68,y),10,ink)
 	_meter.draw_circle(Vector2(68,y),6,dot)
-	_meter.draw_rect(Rect2(0,218,136,52),ink)
+	_rounded_meter(Rect2(0,218,136,52),ink,12)
 	_meter.draw_string(font,Vector2(0,239),label,HORIZONTAL_ALIGNMENT_CENTER,136,16)
 	_meter.draw_string(font,Vector2(0,261),hint,HORIZONTAL_ALIGNMENT_CENTER,136,16,lime)
+
+func _rounded_meter(rect: Rect2, tint: Color, radius: int) -> void:
+	var style := StyleBoxFlat.new()
+	style.bg_color = tint
+	style.set_corner_radius_all(radius)
+	_meter.draw_style_box(style,rect)

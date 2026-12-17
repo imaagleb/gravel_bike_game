@@ -45,6 +45,8 @@ func apply() -> void:
 		configure_environment(world.environment)
 
 func configure_environment(env: Environment) -> void:
+	env.ssr_enabled = shadows == 2
+	env.ssr_max_steps = 48
 	env.ssao_enabled = shadows > 0
 	env.ssao_radius = .65
 	env.ssao_intensity = 1.15

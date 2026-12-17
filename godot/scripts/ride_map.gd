@@ -3,9 +3,9 @@ extends Control
 signal start_picked(index: int)
 
 # North is +Z. Looking forward from spawn, +X is on the left.
-const INK := Color("0a2832")
-const MINT := Color("55e4cb")
-const LIME := Color("d3ff52")
+const INK := Color("101319")
+const MINT := Color("487fff")
+const LIME := Color("487fff")
 const OCEAN := Color("155676")
 const EXTENT := 2432.
 const TILE := 64
@@ -371,13 +371,6 @@ func _draw() -> void:
 	if not full:
 		draw_arc(size*.5,size.x*.5-2.,0.,TAU,96,INK,4.,true)
 		draw_arc(size*.5,size.x*.5-4.,0.,TAU,96,Color("#487fff"),1.,true)
-		draw_circle(Vector2(size.x*.5,18.),12.,INK)
-		draw_string(ThemeDB.fallback_font,Vector2(size.x*.5-5.,23.),"С",HORIZONTAL_ALIGNMENT_LEFT,-1,14,Color.WHITE)
-		var bar := 20.*scale_px
-		var x := (size.x-bar)*.5
-		draw_rect(Rect2(x-8.,size.y-36.,bar+16.,25.),INK)
-		draw_line(Vector2(x,size.y-15.),Vector2(x+bar,size.y-15.),Color.WHITE,2.)
-		draw_string(ThemeDB.fallback_font,Vector2(size.x*.5-14.,size.y-20.),"20 м",HORIZONTAL_ALIGNMENT_LEFT,-1,12)
 		return
 	draw_rect(Rect2(Vector2.ZERO,size),INK,false,5.)
 	draw_circle(Vector2(size.x-19,19),13,INK)
