@@ -3,6 +3,8 @@
 """
 
 import sqlite3
+import hashlib
+import secrets
 import threading
 import time
 
@@ -49,6 +51,8 @@ def init_db() -> None:
                 conn.execute("ALTER TABLE users ADD COLUMN reset_token_expires REAL")
             except sqlite3.OperationalError:
                 pass  # колонка уже существует
+            conn.execute('CREATE TABLE IF NOT EXISTS game_sessions (digest TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), expires REAL NOT NULL)')
+            conn.execute('CREATE TABLE IF NOT EXISTS rider_profiles (user_id INTEGER PRIMARY KEY REFERENCES users(id), display_name TEXT NOT NULL)')
             conn.commit()
 
 
@@ -57,7 +61,7 @@ def create_user(email: str, username: str | None, password: str, verify_token: s
         with _connect() as conn:
             conn.execute(
                 "INSERT INTO users (email, username, password_hash, status, verify_token, "
-                "verify_token_expires, reset_token, reset_token_expires, created_at) VALUES (?, ?, ?, 'pending', ?, ?, ?, NULL, NULL, ?)",
+                "verify_token_expires, reset_token, reset_token_expires, created_at) VALUES (?, ?, ?, 'pending', ?, ?, ?, NULL, ?)",
                 (email, username, generate_password_hash(password), verify_token,
                  time.time() + TOKEN_TTL_HOURS * 3600, reset_token, time.time()),
             )
@@ -131,3 +135,29 @@ def check_password(value: str, password: str):
     if user and check_password_hash(user["password_hash"], password):
         return user
     return None
+
+
+def issue_game_token(user_id):
+    token = secrets.token_urlsafe(32)
+    with _LOCK, _connect() as conn:
+        conn.execute("DELETE FROM game_sessions WHERE expires <= ?", (time.time(),))
+        conn.execute("INSERT INTO game_sessions VALUES (?, ?, ?)", (hashlib.sha256(token.encode()).hexdigest(), user_id, time.time()+86400))
+    return token
+
+def game_user(token):
+    with _LOCK, _connect() as conn:
+        row = conn.execute("SELECT users.* FROM game_sessions JOIN users ON users.id=game_sessions.user_id WHERE digest=? AND expires>? AND status='verified'", (hashlib.sha256(token.encode()).hexdigest(), time.time())).fetchone()
+        return dict(row) if row else None
+
+def revoke_game_token(token):
+    with _LOCK, _connect() as conn:
+        conn.execute("DELETE FROM game_sessions WHERE digest=?", (hashlib.sha256(token.encode()).hexdigest(),))
+
+def rider_profile(user):
+    with _LOCK, _connect() as conn:
+        row = conn.execute("SELECT display_name FROM rider_profiles WHERE user_id=?", (user["id"],)).fetchone()
+    return {"id": user["id"], "username": user["username"], "display_name": row[0] if row else (user["username"] or "Rider")}
+
+def save_rider_profile(user_id, name):
+    with _LOCK, _connect() as conn:
+        conn.execute("INSERT INTO rider_profiles VALUES (?, ?) ON CONFLICT(user_id) DO UPDATE SET display_name=excluded.display_name", (user_id,name))

@@ -259,8 +259,66 @@ def download():
     return send_file(installer, as_attachment=True, download_name=installer.name)
 
 
+# Shared rider identity; game sessions are separate from browser cookies.
+from collections import defaultdict, deque
+from threading import Lock
+_game_attempts = defaultdict(deque)
+_game_lock = Lock()
+
+def game_token():
+    header = request.headers.get("Authorization", "")
+    return header[7:] if header.startswith("Bearer ") else ""
+
+@app.post("/api/game/login")
+def game_login():
+    ip = request.remote_addr or "?"
+    with _game_lock:
+        now = time.monotonic()
+        for key in list(_game_attempts):
+            if not _game_attempts[key] or _game_attempts[key][-1] < now-60:
+                del _game_attempts[key]
+        attempts = _game_attempts[ip]
+        while attempts and attempts[0] < now-60:
+            attempts.popleft()
+        if len(attempts) >= 8:
+            return jsonify(ok=False,error="Слишком много попыток. Подождите минуту."),429
+        attempts.append(now)
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify(ok=False,error="Invalid request"),400
+    login, password = data.get("login"), data.get("password")
+    if not isinstance(login,str) or not isinstance(password,str) or len(login)>254 or len(password)>256:
+        return jsonify(ok=False,error="Invalid credentials"),400
+    user = db.check_password(login.strip().lower(),password)
+    if not user:
+        return jsonify(ok=False,error="Неверный логин или пароль."),401
+    if user["status"] != "verified":
+        return jsonify(ok=False,error="Подтвердите почту на сайте."),403
+    return jsonify(ok=True,token=db.issue_game_token(user["id"]),expires_in=86400,profile=db.rider_profile(user))
+
+@app.route("/api/game/profile", methods=["GET","PATCH"])
+def game_profile():
+    user = db.game_user(game_token()) if game_token() else None
+    if not user:
+        return jsonify(ok=False,error="Войдите снова."),401
+    if request.method == "PATCH":
+        data = request.get_json(silent=True)
+        name = data.get("display_name") if isinstance(data,dict) else None
+        if not isinstance(name,str) or not 2 <= len(name.strip()) <= 32 or not name.strip().isprintable():
+            return jsonify(ok=False,error="Имя: 2–32 символа."),400
+        db.save_rider_profile(user["id"],name.strip())
+    return jsonify(ok=True,profile=db.rider_profile(user))
+
+@app.post("/api/game/logout")
+def game_logout():
+    if game_token():
+        db.revoke_game_token(game_token())
+    return jsonify(ok=True)
+
+db.init_db()
+
 if __name__ == "__main__":
     db.init_db()
     log.info("Graveloop site: http://127.0.0.1:5000")
-    app.run(host="127.0.0.1", port=5000, debug=True)
+    app.run(host="127.0.0.1", port=5000, debug=False)
 

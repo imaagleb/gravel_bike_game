@@ -24,6 +24,8 @@ config/features=PackedStringArray("4.7", "Forward Plus")
 
 [autoload]
 
+Account="*res://scripts/account.gd"
+
 Trainer="*res://scripts/trainer.gd"
 Handlebar="*res://scripts/handlebar.gd"
 RideControls="*res://scripts/ride_controls.gd"

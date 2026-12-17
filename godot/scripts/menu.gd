@@ -15,6 +15,7 @@ var ui := Control.new()
 var _play: Button
 var _routes: Button
 var _exit: Button
+var _account: Button
 var _btn_trainer: Button
 var _btn_cadence: Button
 var _lbl_cadence: Label
@@ -65,6 +66,8 @@ func _ready() -> void:
 	_play.name = "Play"
 	_exit = _button(ui, "Выйти из игры", Rect2(0, 0, 200, 46), _quit_game)
 	_exit.name = "Exit"
+	_account = _button(ui, "Аккаунт", Rect2(0, 0, 200, 46), _open_account)
+	_account.text = str(Account.profile.get("display_name", "Войти в аккаунт"))
 	_lbl_hint = _text(ui, "", 65, 598, 15, MUTED)
 	_controls = _text(ui, "", 65, 650, 15, TEXT)
 	Input.joy_connection_changed.connect(_update_controls)
@@ -155,6 +158,7 @@ func _layout() -> void:
 	_control_panel.position = _device.position + Vector2(0, 278)
 	_views.position = Vector2(ui.size.x - 252, ui.size.y - 91)
 	_exit.position = Vector2(ui.size.x - 252, ui.size.y - 151)
+	_account.position = Vector2(ui.size.x - 252, ui.size.y - 211)
 	ui.queue_redraw()
 	preview.frame_rider(_angle, size.aspect())
 
@@ -347,6 +351,10 @@ func _on_trainer_pressed() -> void:
 		Trainer.stop()
 	else:
 		Trainer.start(_find_bridge_exe())
+
+
+func _open_account() -> void:
+	get_tree().change_scene_to_file("res://scenes/account.tscn")
 
 
 func _quit_game() -> void:
