@@ -287,12 +287,17 @@ func _update_trick(delta: float) -> void:
 		elif Input.is_action_just_pressed("x_up"):
 			style_kind = "X-Up"
 			style_duration = .72
+		elif Input.is_action_just_pressed("no_hand"):
+			style_kind = "No Hander"
+			style_duration = .68
 		if not style_kind.is_empty():
 			style_side = -1. if steer < -.1 else 1.
 	if not style_kind.is_empty():
 		style_time = minf(style_time + delta, style_duration)
 		var amount := sin(PI * style_time / style_duration)
-		_model.set_air_style(style_side * amount * .85 if style_kind == "Moto Whip" else 0., style_side * amount * PI if style_kind == "X-Up" else 0.)
+		var phase := style_time / style_duration
+		var release := smoothstep(0., .30, phase) * (1. - smoothstep(.60, 1., phase)) if style_kind == "No Hander" else 0.
+		_model.set_air_style(style_side * amount * .85 if style_kind == "Moto Whip" else 0., style_side * amount * PI if style_kind == "X-Up" else 0., release)
 		return
 	var stick := Input.get_axis("stick_back", "stick_forward")
 	# A held throttle must not start a frontflip at takeoff.

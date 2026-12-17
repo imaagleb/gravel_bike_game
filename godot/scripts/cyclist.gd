@@ -22,6 +22,7 @@ var frame_root := Node3D.new()
 var steering_root := Node3D.new()
 const STEER_PIVOT := Vector3(0, .924, .44)
 var whip_basis := Basis.IDENTITY
+var no_hand_amount := 0.0
 
 
 func _ready() -> void:
@@ -253,7 +254,12 @@ func pose(angle: float, shift := 0., support := 0., sole := Transform3D.IDENTITY
 		var s := str(side)
 		var shoulder := hips + spine * Vector3(.162 * side, .498, 0)
 		var grip := frame_root.transform * (steering_root.transform * Vector3(.21 * side, .962, .596))
-		var elbow := _joint(shoulder, grip, Vector3(.32 * side, 0, -1), .32, .30)
+		if no_hand_amount > 0.0:
+			# Open both arms sideways and slightly forward, within anatomical reach.
+			var released := shoulder + Vector3(.49 * side, -.12, .23)
+			grip = grip.lerp(released, no_hand_amount)
+		var pole := Vector3(.32 * side, 0, -1).lerp(Vector3(0, -1, .2), no_hand_amount)
+		var elbow := _joint(shoulder, grip, pole, .32, .30)
 		_place("Arm" + s, shoulder, _axis(elbow - shoulder))
 		_place("Forearm" + s, elbow, _axis(grip - elbow))
 		var phase := angle + (PI if side < 0 else 0.0)
@@ -298,7 +304,8 @@ func set_cockpit(enabled: bool) -> void:
 				detail.visible = not hide_body
 
 
-func set_air_style(whip: float, xup: float) -> void:
+func set_air_style(whip: float, xup: float, no_hand: float = 0.0) -> void:
+	no_hand_amount = clampf(no_hand, 0., 1.)
 	whip_basis = Basis(Vector3.UP, whip) * Basis(Vector3.FORWARD, whip * .28)
 	frame_root.transform = Transform3D(whip_basis, STEER_PIVOT - whip_basis * STEER_PIVOT)
 	var turn := Basis(Vector3(.0, .94, -.34).normalized(), xup)

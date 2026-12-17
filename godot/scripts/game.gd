@@ -247,6 +247,8 @@ func _setup_input_map() -> void:
 	_add_joy_button("pause_ride", JOY_BUTTON_START)
 	_add_key("moto_whip", KEY_Z)
 	_add_key("x_up", KEY_V)
+	_add_key("no_hand", KEY_N)
+	_add_joy_button("no_hand", JOY_BUTTON_DPAD_UP)
 	_add_joy_button("moto_whip", JOY_BUTTON_DPAD_LEFT)
 	_add_joy_button("x_up", JOY_BUTTON_DPAD_RIGHT)
 	_add_key("next_camera", KEY_C)
