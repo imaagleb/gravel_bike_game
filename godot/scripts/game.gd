@@ -107,7 +107,8 @@ var _cam_pitch := 0.35     # vertical angle (positive = looking from above)
 # --- Pause state -----------------------------------------------------------
 var _paused := false
 var _pause_menu: CanvasLayer
-var _pause_buttons: CenterContainer
+var _pause_buttons: Control
+var _pause_settings: Control
 var _map_panel: Control
 var _profile_pending := false
 var _map_button: Button
@@ -392,6 +393,10 @@ func _setup_camera() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if _paused and is_instance_valid(_pause_settings) and _pause_settings.visible:
+		if event.is_action_pressed("pause_ride") or event.is_action_pressed("ui_cancel"):
+			_show_pause_settings(false)
+		return
 	if _paused and _map_panel.visible:
 		if event.is_action_pressed("pause_ride") or event.is_action_pressed("ui_cancel"):
 			_show_map(false)
@@ -442,53 +447,157 @@ func _setup_pause_menu() -> void:
 	add_child(_pause_menu)
 
 	var dim := ColorRect.new()
-	dim.color = Color(0.04, 0.07, 0.06, 0.78)
+	dim.color = Color(0.04, 0.05, 0.08, 0.36)
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	dim.mouse_filter = Control.MOUSE_FILTER_STOP
 	_pause_menu.add_child(dim)
 
-	var center := CenterContainer.new()
-	_pause_buttons = center
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_pause_menu.add_child(center)
-
+	var panel := PanelContainer.new()
+	_pause_buttons = panel
+	panel.set_anchors_and_offsets_preset(Control.PRESET_LEFT_WIDE)
+	panel.offset_right = 400
+	panel.add_theme_stylebox_override("panel", _pause_style(Color(0.063,0.075,0.098,0.94),Color("#344153"),0))
+	_pause_menu.add_child(panel)
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	panel.add_child(scroll)
 	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 14)
-	center.add_child(box)
-
+	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.add_theme_constant_override("separation", 12)
+	scroll.add_child(box)
+	var brand := Label.new()
+	brand.text = "graveloop."
+	brand.add_theme_font_size_override("font_size", 32)
+	brand.add_theme_color_override("font_color",Color("#487fff"))
+	box.add_child(brand)
+	var eyebrow := Label.new()
+	eyebrow.text = "01 / RIDE SESSION"
+	eyebrow.add_theme_color_override("font_color",Color("#a4b5cc"))
+	box.add_child(eyebrow)
 	var title := Label.new()
 	_pause_title = title
 	title.text = "Пауза"
-	title.add_theme_font_size_override("font_size", 52)
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	title.add_theme_font_size_override("font_size", 42)
 	box.add_child(title)
-
-	_resume = _pause_button("Продолжить")
+	_resume = _pause_button("01   Продолжить")
 	_resume.pressed.connect(_toggle_pause)
 	box.add_child(_resume)
-
-	_map_button = _pause_button("Карта и маршруты")
+	_map_button = _pause_button("02   Карта и маршруты")
 	_map_button.pressed.connect(_show_map.bind(true))
 	box.add_child(_map_button)
-
-	_add_speed_setting(box)
-
-	var to_menu := _pause_button("В главное меню")
+	var settings := _pause_button("03   Настройки")
+	settings.pressed.connect(_show_pause_settings.bind(true))
+	box.add_child(settings)
+	var to_menu := _pause_button("04   В главное меню")
 	to_menu.pressed.connect(_quit_to_menu)
 	box.add_child(to_menu)
-
-	var quit_btn := _pause_button("Выйти из игры")
+	var quit_btn := _pause_button("05   Выйти из игры")
 	quit_btn.pressed.connect(_quit_game)
 	box.add_child(quit_btn)
-	var fit_pause := func() -> void:
-		var compact := get_viewport().get_visible_rect().size.y < 460.
-		title.add_theme_font_size_override("font_size", 30 if compact else 52)
-		box.add_theme_constant_override("separation", 6 if compact else 14)
-		for button in [_resume, _map_button, to_menu, quit_btn]:
-			button.custom_minimum_size.y = 40 if compact else 54
-	get_viewport().size_changed.connect(fit_pause)
-	fit_pause.call()
+	_setup_pause_settings()
 	_setup_map()
+
+func _pause_style(bg: Color, edge: Color, radius: int = 4) -> StyleBoxFlat:
+	var st := StyleBoxFlat.new()
+	st.bg_color = bg
+	st.border_color = edge
+	st.set_border_width_all(1)
+	st.set_corner_radius_all(radius)
+	st.content_margin_left = 20
+	st.content_margin_right = 20
+	st.content_margin_top = 12
+	st.content_margin_bottom = 12
+	return st
+
+func _show_pause_settings(open: bool) -> void:
+	_pause_settings.visible = open
+	_pause_buttons.visible = not open
+	if not open:
+		_resume.grab_focus()
+
+func _pause_option(box: VBoxContainer, title: String, labels: Array, selected: int, action: Callable) -> void:
+	var row := HBoxContainer.new()
+	box.add_child(row)
+	var label := Label.new()
+	label.text = title
+	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(label)
+	var option := OptionButton.new()
+	option.custom_minimum_size = Vector2(150,38)
+	for item in labels:
+		option.add_item(item)
+	option.select(selected)
+	option.item_selected.connect(action)
+	row.add_child(option)
+
+func _setup_pause_settings() -> void:
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_pause_menu.add_child(center)
+	_pause_settings = center
+	var panel := PanelContainer.new()
+	panel.custom_minimum_size = Vector2(550,0)
+	panel.add_theme_stylebox_override("panel",_pause_style(Color("#101319"),Color("#487fff")))
+	center.add_child(panel)
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	panel.add_child(scroll)
+	var box := VBoxContainer.new()
+	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.add_theme_constant_override("separation",10)
+	scroll.add_child(box)
+	var title := Label.new()
+	title.text = "03 / SETTINGS"
+	title.add_theme_font_size_override("font_size",28)
+	title.add_theme_color_override("font_color",Color("#487fff"))
+	box.add_child(title)
+	var tabs := TabContainer.new()
+	tabs.custom_minimum_size.y = 380
+	box.add_child(tabs)
+	var graphics := VBoxContainer.new()
+	graphics.name = "Графика"
+	tabs.add_child(graphics)
+	var scales := [.5,.67,.75,.85,1.]
+	var nearest := 0
+	for i in scales.size():
+		if absf(scales[i]-Graphics.scale_3d)<absf(scales[nearest]-Graphics.scale_3d):
+			nearest = i
+	_pause_option(graphics,"Масштаб 3D",["50%","67%","75%","85%","100%"],nearest,func(i):
+		Graphics.scale_3d = scales[i]
+		Graphics.save())
+	_pause_option(graphics,"Апскейлинг",["Билинейный","FSR"],Graphics.upscale,func(i):
+		Graphics.upscale = i
+		Graphics.save())
+	_pause_option(graphics,"Тени",["Выкл.","Средние","Высокие"],Graphics.shadows,func(i):
+		Graphics.shadows = i
+		Graphics.save())
+	_pause_option(graphics,"Растительность (новый заезд)",["Низкая","Средняя","Высокая"],Graphics.foliage,func(i):
+		Graphics.foliage = i
+		Graphics.save())
+	_pause_option(graphics,"VSync",["Выкл.","Вкл."],int(Graphics.vsync),func(i):
+		Graphics.vsync = bool(i)
+		Graphics.save())
+	var limits := [30,60,90,120,0]
+	_pause_option(graphics,"Лимит FPS",["30","60","90","120","Без лимита"],maxi(0,limits.find(Graphics.fps_limit)),func(i):
+		Graphics.fps_limit = limits[i]
+		Graphics.save())
+	_pause_option(graphics,"Счётчик FPS",["Выкл.","Вкл."],int(Graphics.show_fps),func(i):
+		Graphics.show_fps = bool(i)
+		Graphics.save())
+	var ride := VBoxContainer.new()
+	ride.name = "Тренажёр"
+	tabs.add_child(ride)
+	_add_speed_setting(ride)
+	var back := _pause_button("Назад")
+	back.pressed.connect(_show_pause_settings.bind(false))
+	box.add_child(back)
+	var fit := func():
+		var size := get_viewport().get_visible_rect().size
+		panel.custom_minimum_size = Vector2(minf(550.,size.x-32.),minf(530.,size.y-24.))
+	get_viewport().size_changed.connect(fit)
+	fit.call()
+	center.hide()
 
 
 func _add_speed_setting(box: VBoxContainer) -> void:
@@ -496,7 +605,7 @@ func _add_speed_setting(box: VBoxContainer) -> void:
 	box.add_child(group)
 	var heading := Label.new()
 	heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	heading.add_theme_color_override("font_color", Color("d3ff52"))
+	heading.add_theme_color_override("font_color", Color("487fff"))
 	heading.add_theme_font_size_override("font_size", 18)
 	group.add_child(heading)
 	var slider := HSlider.new()
@@ -768,7 +877,12 @@ func _toggle_route() -> void:
 func _pause_button(text: String) -> Button:
 	var b := Button.new()
 	b.text = text
-	b.custom_minimum_size = Vector2(320, 54)
+	b.custom_minimum_size = Vector2(0, 48)
+	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	b.add_theme_stylebox_override("normal",_pause_style(Color("#202631"),Color("#344153")))
+	b.add_theme_stylebox_override("hover",_pause_style(Color("#284d91"),Color("#487fff")))
+	b.add_theme_stylebox_override("pressed",_pause_style(Color("#487fff"),Color("#487fff")))
+	b.add_theme_stylebox_override("focus",_pause_style(Color.TRANSPARENT,Color("#487fff")))
 	b.add_theme_font_size_override("font_size", 22)
 	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	return b
@@ -787,7 +901,7 @@ func _toggle_pause() -> void:
 	else:
 		_pause_title.text = "Пауза"
 		_pause_title.add_theme_font_size_override("font_size", 30 if get_viewport().get_visible_rect().size.y < 460. else 52)
-		_resume.text = "Продолжить"
+		_resume.text = "01   Продолжить"
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
