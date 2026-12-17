@@ -1071,9 +1071,20 @@ func _scatter(chunk: Node3D, origin: Vector2, coord: Vector2i, ramp: Ramp) -> vo
 		var pos := Vector3(local.x,ground,local.y)
 		var yaw := Basis(Vector3.UP,bank_rng.randf_range(0.,TAU))
 		var patch := _color_noise.get_noise_2d(world.x*2.,world.y*2.)
-		if patch > -.15 and bank_rng.randf() < (.16 if depth > .25 else .38):
-			var radius := bank_rng.randf_range(.15,.85)
-			bankstones.append(Transform3D(yaw.scaled_local(Vector3(radius,radius*.65,radius*1.25)),pos))
+		# World-space geology fields keep clusters continuous across chunk borders.
+		var geology := _color_noise.get_noise_2d(world.x*.055+721.,world.y*.055-391.)
+		var pocket := _color_noise.get_noise_2d(world.x*.32-93.,world.y*.32+172.)
+		var cluster := smoothstep(-.12,.42,geology)
+		var density := lerpf(.025,.68,cluster*cluster)*lerpf(.45,1.3,smoothstep(-.4,.4,pocket))
+		density *= 1.-smoothstep(.35,2.1,depth)
+		if bank_rng.randf() < density and bankstones.size() < 96:
+			var size_roll := bank_rng.randf()
+			var radius := lerpf(.10,.42,pow(size_roll,1.8))
+			if size_roll > .86:
+				radius = bank_rng.randf_range(.48,1.15)
+			var stone_pos := pos - Vector3.UP*radius*bank_rng.randf_range(.04,.20)
+			var stone_basis := yaw * Basis(Vector3.RIGHT,bank_rng.randf_range(-.20,.20)) * Basis(Vector3.BACK,bank_rng.randf_range(-.18,.18))
+			bankstones.append(Transform3D(stone_basis.scaled_local(Vector3(radius*bank_rng.randf_range(.75,1.25),radius*bank_rng.randf_range(.42,.85),radius*bank_rng.randf_range(.85,1.45))),stone_pos))
 		elif depth > .12 and depth < 2.4 and bank < -.3:
 			if depth < 1.1 and patch > .05 and i % 3 == 0:
 				lilies.append(Transform3D(yaw.scaled(Vector3.ONE*bank_rng.randf_range(.65,1.3)),Vector3(local.x,level+.035,local.y)))
@@ -1093,8 +1104,9 @@ func _scatter(chunk: Node3D, origin: Vector2, coord: Vector2i, ramp: Ramp) -> vo
 	if not _bank_rocks.is_empty():
 		for k in _bank_rocks.size():
 			var group: Array[Transform3D] = []
-			for j in range(k,bankstones.size(),_bank_rocks.size()):
-				group.append(bankstones[j])
+			for pose in bankstones:
+				if posmod(hash(pose.origin + chunk.position),_bank_rocks.size()) == k:
+					group.append(pose)
 			_add_instances(chunk,_bank_rocks[k],group,true,120.)
 	else:
 		_add_instances(chunk,_plants["bankstone"],bankstones,true,120.)
