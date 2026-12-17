@@ -54,11 +54,6 @@ func _ready() -> void:
 	bold.base_font = display
 	(mono as SystemFont).font_names = PackedStringArray(["IBM Plex Mono", "Consolas", "DejaVu Sans Mono"])
 	bold.variation_embolden = .75
-	for i in 101:
-		var y: float = preview.terrain.height_at(0, i * 2.)
-		if i > 0:
-			_gain += maxf(0, y - _profile[-1])
-		_profile.append(y)
 	add_child(ui)
 	ui.draw.connect(_art)
 	_panel(header, Vector2(1280, 88))
@@ -77,17 +72,12 @@ func _ready() -> void:
 	_hardware_toggle.add_theme_font_override("font", mono)
 	hardware_title = _technical(ui, "02 / ПОДКЛЮЧЕНИЕ УСТРОЙСТВ", 0, 0, 13, TEXT)
 	view_title = _technical(ui, "CAMERA / VIEW", 0, 0, 12, TEXT)
-	_technical(ui, "01 / FREE RIDE", 64, 154, 15, LIME)
-	_text(ui, "ЛЕСНЫЕ", 58, 181, 66, TEXT, true)
-	_text(ui, "ТРОПЫ.", 58, 248, 66, TEXT, true)
-	_text(ui, "Открытый мир   /   Гравий и трава", 65, 326, 18, MUTED)
-	_text(ui, "Профиль старта", 65, 374, 16, TEXT, true)
-	_text(ui, "Набор  +%d м" % roundi(_gain), 351, 374, 14, MINT, true)
-	_text(ui, "0 м", 65, 492, 12, MUTED)
-	_text(ui, "100 м", 243, 492, 12, MUTED)
-	_text(ui, "200 м", 416, 492, 12, MUTED)
-	_play = _button(ui, "Начать заезд", Rect2(64, 535, 230, 58), _start_ride, true)
-	_routes = _button(ui, "Маршруты · 16", Rect2(304, 535, 170, 58), _start_ride.bind(true))
+	_technical(ui, "01 / RIDE MODE", 64, 184, 15, LIME)
+	_text(ui, "Выбор режима", 60, 218, 48, TEXT, true)
+	_technical(ui, "01 / OPEN WORLD", 65, 318, 13, MINT)
+	_technical(ui, "02 / ROUTES", 65, 444, 13, MINT)
+	_play = _button(ui, "Свободный заезд  →", Rect2(64, 344, 410, 76), _start_ride, true)
+	_routes = _button(ui, "Маршруты · 16  →", Rect2(64, 470, 410, 76), _start_ride.bind(true))
 	_play.name = "Play"
 	_exit = _button(ui, "Выйти из игры", Rect2(0, 0, 200, 46), _quit_game)
 	_exit.name = "Exit"
@@ -96,6 +86,8 @@ func _ready() -> void:
 	_account.add_theme_font_override("font", mono)
 	_lbl_hint = _text(ui, "", 65, 607, 14, MUTED)
 	_controls = _text(ui, "", 65, 645, 14, TEXT)
+	_controls.hide()
+	_lbl_hint.hide()
 	Input.joy_connection_changed.connect(_update_controls)
 	_update_controls()
 	_panel(_device, Vector2(411, 80))
@@ -139,6 +131,8 @@ func _ready() -> void:
 	_button(_views, "‹", Rect2(5, 5, 43, 42), _change_view.bind(-1))
 	_button(_views, "›", Rect2(152, 5, 43, 42), _change_view.bind(1))
 	_views.draw.connect(_dots)
+	_views.hide()
+	view_title.hide()
 	_set_hardware_visibility()
 	_layout()
 	resized.connect(_layout)
@@ -303,24 +297,6 @@ func _art() -> void:
 	var clear := Color(INK,0)
 	ui.draw_polygon(PackedVector2Array([Vector2(0,h-140),Vector2(w,h-140),Vector2(w,h),Vector2(0,h)]), PackedColorArray([clear,clear,shadow,shadow]))
 	ui.draw_line(Vector2(64,145),Vector2(474,145),Color(TEXT,.25),1)
-	var low := _profile[0]
-	var high := low
-	for y in _profile:
-		low = minf(low,y)
-		high = maxf(high,y)
-	var points := PackedVector2Array()
-	for i in _profile.size():
-		var p := Vector2(66 + 3.9*i, 472 - 63*inverse_lerp(low-.1,high+.1,_profile[i]))
-		points.append(p)
-	var area := points.duplicate()
-	area.append(Vector2(456,485))
-	area.append(Vector2(66,485))
-	ui.draw_colored_polygon(area, Color(LIME,.14))
-	for x in [66,261,456]:
-		ui.draw_dashed_line(Vector2(x,405),Vector2(x,485),Color(TEXT,.3),1,4)
-	ui.draw_polyline(points,LIME,2,true)
-	ui.draw_circle(points[0],5,LIME,true,-1,true)
-	ui.draw_circle(points[-1],4,TEXT,true,-1,true)
 
 
 func _on_cadence_pressed() -> void:
@@ -397,6 +373,7 @@ func _start_ride(routes := false) -> void:
 	ride.open_map_on_start = routes
 	var error := get_tree().change_scene_to_node(ride)
 	if error != OK:
+		_lbl_hint.show()
 		_lbl_hint.text = "Не удалось загрузить трассу. Попробуйте ещё раз."
 		push_error("Could not start ride: %s" % error_string(error))
 
