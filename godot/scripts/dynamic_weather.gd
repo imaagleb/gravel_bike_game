@@ -10,12 +10,12 @@ var cloud := 0.0
 var mist := 0.0
 var env: Environment
 var sun: DirectionalLight3D
-var sky: ShaderMaterial
+var sky: Material
 var rain: GPUParticles3D
 var lamp: SpotLight3D
 var rng := RandomNumberGenerator.new()
 
-func setup(e: Environment, s: DirectionalLight3D, material: ShaderMaterial) -> void:
+func setup(e: Environment, s: DirectionalLight3D, material: Material) -> void:
 	env = e
 	sun = s
 	sky = material
@@ -70,12 +70,19 @@ func advance(delta: float, pos: Vector3, normal_visibility: float) -> void:
 	var top := Color("#071226").lerp(Color(.06,.48,.83),day).lerp(Color("#596879"),cloud * day * .8)
 	var horizon := Color("#18243b").lerp(Color(.58,.77,.87),day).lerp(Color("#ed9362"),twilight * (1. - cloud))
 	horizon = horizon.lerp(Color("#77838e"),cloud * day * .65)
-	sky.set_shader_parameter("top_color", top)
-	sky.set_shader_parameter("horizon_color", horizon)
-	sky.set_shader_parameter("cloud_color", Color("#263349").lerp(Color.WHITE,day).lerp(Color("#68717e"),cloud * day))
-	sky.set_shader_parameter("cloud_shadow_color", Color("#111c30").lerp(Color("#a9b8d4"),day).lerp(Color("#444d5c"),cloud * day))
-	sky.set_shader_parameter("cloud_coverage", lerpf(.55,.24,cloud))
-	sky.set_shader_parameter("night_amount", (1. - day) * (1. - cloud))
+	if sky is ShaderMaterial:
+		sky.set_shader_parameter("top_color", top)
+		sky.set_shader_parameter("horizon_color", horizon)
+		sky.set_shader_parameter("cloud_color", Color("#263349").lerp(Color.WHITE,day).lerp(Color("#68717e"),cloud * day))
+		sky.set_shader_parameter("cloud_shadow_color", Color("#111c30").lerp(Color("#a9b8d4"),day).lerp(Color("#444d5c"),cloud * day))
+		sky.set_shader_parameter("cloud_coverage", lerpf(.55,.24,cloud))
+		sky.set_shader_parameter("night_amount", (1. - day) * (1. - cloud))
+	elif sky is ProceduralSkyMaterial:
+		sky.sky_top_color = top
+		sky.sky_horizon_color = horizon
+		sky.ground_horizon_color = horizon
+		sky.ground_bottom_color = top.darkened(.5)
+		sky.sun_angle_max = 18. * day
 	env.ambient_light_color = Color("#718bbd").lerp(Color("#d1ebfa"),day)
 	env.ambient_light_energy = lerpf(.17,.58,day) * (1. - .25 * cloud)
 	env.fog_light_color = horizon

@@ -1,5 +1,6 @@
 extends Node3D
-# Standalone art benchmark. No changes to the production island.
+# Independent Alpine Coast map; Original Island remains unchanged.
+const MAP_LENGTH := 1200.0
 const Bike = preload("res://scripts/bike.gd")
 var rng := RandomNumberGenerator.new()
 var bike
@@ -65,6 +66,9 @@ func _ready() -> void:
 	env.fog_enabled = true
 	env.fog_light_color = Color("#a8c9e6")
 	env.fog_density = 0.0015
+	env.fog_mode = Environment.FOG_MODE_DEPTH
+	env.fog_sky_affect = 0.0
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	var world := WorldEnvironment.new()
 	world.environment = env
 	add_child(world)
@@ -75,26 +79,30 @@ func _ready() -> void:
 	sun.light_energy = 1.4
 	sun.shadow_enabled = true
 	sun.directional_shadow_max_distance = 110
+	_ride_env = env
+	_weather = preload("res://scripts/dynamic_weather.gd").new()
+	add_child(_weather)
+	_weather.setup(env, sun, sky_mat)
 	build_ground()
 	var water := material(Color("#216db2"))
 	water.roughness = 0.28
-	box_at(Vector3(290,-0.5,150),Vector3(550,1,1000),water)
-	for i in range(14):
+	box_at(Vector3(290,-0.5,600),Vector3(550,1,1500),water)
+	for i in range(26):
 		var z := float(i) * 55.0 - 100.0
 		var h := rng.randf_range(45,105)
 		var x := rng.randf_range(-220,-130)
 		cone(Vector3(x,h*0.5,z),rng.randf_range(45,85),h,mats.stone,6)
 		cone(Vector3(x,h*0.86,z),18,h*0.28,material(Color("#edf2fa")),6)
-	for i in range(220):
-		var z := rng.randf_range(-25,340)
+	for i in range(520):
+		var z := rng.randf_range(-25,MAP_LENGTH+40.)
 		var x := center(z) + rng.randf_range(-65,-7)
 		tree(x,z,rng.randf_range(0.65,1.5))
-	for i in range(65):
-		var z := rng.randf_range(-15,325)
+	for i in range(150):
+		var z := rng.randf_range(-15,MAP_LENGTH+25.)
 		var x := center(z) + rng.randf_range(7,22)
 		tree(x,z,rng.randf_range(0.5,1.1))
-	for i in range(150):
-		var z := rng.randf_range(0,300)
+	for i in range(400):
+		var z := rng.randf_range(0,MAP_LENGTH)
 		var x := center(z) + rng.randf_range(3.2,9.0) * (-1.0 if i%2 == 0 else 1.0)
 		var r := rng.randf_range(0.12,0.65)
 		var rock := SphereMesh.new()
@@ -103,12 +111,12 @@ func _ready() -> void:
 		rock.radial_segments = 5
 		rock.rings = 2
 		mesh_at(rock,Vector3(x,height_at(x,z),z),mats.stone)
-	for i in range(100):
+	for i in range(400):
 		var z := float(i)*3.0
 		var x := center(z)+4.2
 		var p := Vector3(x,height_at(x,z)+0.55,z)
 		box_at(p,Vector3(0.16,1.1,0.16),mats.wood)
-		if i < 99:
+		if i < 399:
 			var nz := z+3.0
 			var nx := center(nz)+4.2
 			var q := Vector3(nx,height_at(nx,nz)+0.8,nz)
@@ -141,7 +149,7 @@ func build_ground() -> void:
 		var left: float = [-100.0,-3.0,3.0][band]
 		var right: float = [-3.0,3.0,65.0][band]
 		var cols := 6 if band == 1 else 30
-		for j in range(190):
+		for j in range(640):
 			var z := -40.0 + j*2.0
 			for i in range(cols):
 				var a := lerpf(left,right,float(i)/cols)
@@ -173,9 +181,9 @@ func build_verge() -> void:
 	var blade := PrismMesh.new()
 	blade.size = Vector3(0.13,0.38,0.13)
 	mm.mesh = blade
-	mm.instance_count = 3600
+	mm.instance_count = 10000
 	for i in range(mm.instance_count):
-		var z := rng.randf_range(-10,315)
+		var z := rng.randf_range(-10,MAP_LENGTH+15.)
 		var x := center(z)+rng.randf_range(3.05,8.0)*(-1.0 if i%2==0 else 1.0)
 		var s := rng.randf_range(0.5,1.4)
 		mm.set_instance_transform(i,Transform3D(Basis(Vector3.UP,rng.randf_range(0,TAU)).scaled(Vector3.ONE*s),Vector3(x,height_at(x,z)+0.15*s,z)))
@@ -184,7 +192,7 @@ func build_verge() -> void:
 	n.material_override = material(Color("#91aa4b"))
 	add_child(n)
 	for i in range(100):
-		var z := rng.randf_range(0,300)
+		var z := rng.randf_range(0,MAP_LENGTH)
 		var x := center(z)+rng.randf_range(3.4,6.0)*(-1.0 if i%2==0 else 1.0)
 		cone(Vector3(x,height_at(x,z)+0.23,z),0.09,0.12,mats.flower,5)
 
@@ -211,9 +219,11 @@ func _physics_process(delta: float) -> void:
 		bike.speed = clampf(bike.speed + delta * (drive * 3. - .18), 0., 18.)
 		bike.cadence = minf(105., bike.speed * 12.) if drive > 0. else 0.
 	speed = bike.speed
-	if Input.is_physical_key_pressed(KEY_R) or bike.position.z > 300 or bike.position.z < -30 or absf(bike.position.x-center(bike.position.z)) > 30:
+	if Input.is_physical_key_pressed(KEY_R) or bike.position.z > MAP_LENGTH+25. or bike.position.z < -30 or absf(bike.position.x-center(bike.position.z)) > 30:
 		reset_ride()
 	var fwd: Vector3 = bike.forward_dir()
+	_weather.advance(delta, bike.global_position, 180.)
+	_weather.aim(fwd)
 	var target: Vector3 = bike.position-fwd*5.2+Vector3.UP*2.7
 	if cockpit:
 		camera.global_position = bike._model.to_global(Vector3(0,1.49,.16))
@@ -222,7 +232,7 @@ func _physics_process(delta: float) -> void:
 	else:
 		camera.position = camera.position.lerp(target,1.0-exp(-8.0*delta))
 		camera.look_at(bike.position+fwd*7.0+Vector3.UP*1.2)
-	hud.text = "ALPINE COAST / 300 M\n%02d KM/H  |  C CAMERA  R RESET  ESC MENU" % roundi(speed*3.6)
+	hud.text = "ALPINE COAST / 1.2 KM\n%02d KM/H  |  C CAMERA  R RESET  ESC MENU" % roundi(speed*3.6)
 
 const VIEWS := ["Chase", "Cockpit"]
 func _setup_input_map() -> void:
