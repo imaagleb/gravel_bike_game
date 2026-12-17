@@ -45,7 +45,16 @@ func setup(e: Environment, s: DirectionalLight3D, material: Material) -> void:
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	mat.albedo_color = Color(.72,.83,.94,.40)
 	drop.material = mat
-	rain.draw_pass_1 = drop
+	if winter:
+		rain.draw_pass_1 = drop
+	else:
+		var streak := QuadMesh.new()
+		streak.size = Vector2(.022,.32)
+		var streak_mat := ShaderMaterial.new()
+		streak_mat.shader = preload("res://scripts/rain_streak.gdshader")
+		streak.material = streak_mat
+		rain.draw_pass_1 = streak
+		rain.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	rain.emitting = false
 	add_child(rain)
 	lamp = SpotLight3D.new()
@@ -70,6 +79,7 @@ func advance(delta: float, pos: Vector3, normal_visibility: float) -> void:
 	wind_angle = lerp_angle(wind_angle,target_wind_angle,blend)
 	var direction := Vector3(cos(wind_angle),0.,sin(wind_angle))
 	RenderingServer.global_shader_parameter_set("weather_wind",Vector3(direction.x,wind_strength,direction.z))
+	RenderingServer.global_shader_parameter_set("weather_wet",0. if winter else wet)
 	var particles := rain.process_material as ParticleProcessMaterial
 	particles.direction = (Vector3.DOWN + direction * wind_strength * .24).normalized()
 	var elevation := sin((hour - 6.) * TAU / 24.)
