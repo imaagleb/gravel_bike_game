@@ -1,6 +1,7 @@
 shader_type spatial;
 render_mode diffuse_lambert;
 global uniform float weather_wet;
+global uniform vec3 weather_wind;
 
 uniform vec3 meadow : source_color = vec3(.32, .63, .34);
 uniform vec3 lime : source_color = vec3(.73, .81, .34);
@@ -139,7 +140,14 @@ void fragment() {
 	vec3 grad = sign(det)*(dFdx(bump)*r1+dFdy(bump)*r2);
 	NORMAL = normalize(NORMAL*max(abs(det),.000001)-grad*.018*pilot*fade);
 	float bank_distance = min(UV2.x,UV2.y);
-	float wet_bank = (1.-smoothstep(.1,1.35,bank_distance+(bank_patch-.5)*.8));
+	// Approximate run-up and slow drainage, without a persistent wetness buffer.
+	float shore_wind = clamp(weather_wind.y,0.,2.);
+	float shore_group = noise2(world.xz*.12+vec2(TIME*.035,-TIME*.018));
+	float run_phase = TIME*(.72+shore_wind*.55)+noise2(world.xz*.48)*3.2+sin(TIME*.24+shore_group*6.)*.8;
+	float runup = pow(.5+.5*cos(run_phase-.9),2.);
+	float reach = .22+runup*(.25+.28*shore_wind)*mix(.4,1.,shore_group);
+	float wet_bank = max((1.-smoothstep(.05,.45,bank_distance)),(1.-smoothstep(reach,reach+.38,bank_distance+(bank_patch-.5)*.35))*.85);
+	wet_bank *= 1.-smoothstep(2.,4.,bank_distance);
 	float bank_detail = (1.-smoothstep(1.5,4.5,abs(bank_distance)))*fade;
 	float gravel_detail = noise2(world.xz*26.);
 	ALBEDO *= 1.+(gravel_detail-.5)*.32*bank_detail;
