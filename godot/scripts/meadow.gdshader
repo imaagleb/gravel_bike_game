@@ -139,12 +139,15 @@ void fragment() {
 	vec3 grad = sign(det)*(dFdx(bump)*r1+dFdy(bump)*r2);
 	NORMAL = normalize(NORMAL*max(abs(det),.000001)-grad*.018*pilot*fade);
 	float bank_distance = min(UV2.x,UV2.y);
-	float wet_bank = (1.-smoothstep(.15,2.4,bank_distance)) * smoothstep(-.4,.05,bank_distance);
-	ALBEDO *= mix(vec3(1.),vec3(.65,.69,.67),wet_bank*.7);
+	float wet_bank = (1.-smoothstep(.1,1.35,bank_distance+(bank_patch-.5)*.8));
+	float bank_detail = (1.-smoothstep(1.5,4.5,abs(bank_distance)))*fade;
+	float gravel_detail = noise2(world.xz*26.);
+	ALBEDO *= 1.+(gravel_detail-.5)*.32*bank_detail;
+	ALBEDO *= mix(vec3(1.),vec3(.65,.69,.67),wet_bank*.85);
 	float wetness = weather_wet * mix(.55,1.,road_mask);
 	ALBEDO *= mix(vec3(1.),vec3(.62,.67,.70),wetness);
 	float damp_patch = smoothstep(.48,.75,patch)*wetness*road_mask;
-	ROUGHNESS = mix(mix(1.,.56,wet_bank),.42,wetness);
+	ROUGHNESS = mix(mix(1.,.28,wet_bank),.42,wetness);
 	ROUGHNESS = mix(ROUGHNESS,.22,damp_patch);
-	SPECULAR = .35*wetness;
+	SPECULAR = max(.35*wetness,.48*wet_bank);
 }

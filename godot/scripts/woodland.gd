@@ -83,7 +83,7 @@ func build(kind: String) -> ArrayMesh:
 					else:
 						_form(root+Vector3.UP*(h-.06),Vector3(.028,.22,.028),[0,.2,.5,.8,1],[.2,.8,1.,.6,0],Color("#b4a16b"),9)
 		"bankstone":
-			_form(Vector3(0,-.18,0),Vector3(.85,.95,.7),[0,.12,.32,.56,.78,.94,1],[.55,.85,1.,.94,.72,.35,0],Color("#77796b"),18)
+			_form(Vector3(0,-.18,0),Vector3(.85,.95,.7),[0,.12,.32,.56,.78,.94,1],[.55,.85,1.,.94,.72,.35,0],Color("#77796b"),24)
 		"lily":
 			for i in 5:
 				var p := Vector3(cos(i*2.4),0,sin(i*2.4))*.35
@@ -126,7 +126,9 @@ func build(kind: String) -> ArrayMesh:
 	var mat := StandardMaterial3D.new()
 	mat.vertex_color_use_as_albedo = true
 	mat.vertex_color_is_srgb = true
-	mat.roughness = 1.0
+	mat.roughness = .38 if kind == "bankstone" else 1.0
+	if kind == "bankstone":
+		mat.metallic_specular = .45
 	_st.set_material(mat)
 	return _st.commit()
 
