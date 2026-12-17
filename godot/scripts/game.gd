@@ -91,7 +91,6 @@ const DISTANCES := [6.3, 3.65, 0., 4.7, 11.]
 const PITCHES := [.35, .48, 0., .35, 1.18]
 const COCKPIT := 2
 var _view := 0
-var _trick_camera := false
 var _camera_heading := 0.
 var _resume: Button
 var _cam_yaw := 0.0        # horizontal angle around the bike
@@ -815,7 +814,6 @@ func _update_speed(delta: float) -> void:
 
 func _select_view(index: int) -> void:
 	_view = index
-	_trick_camera = false
 	_cam_yaw = PI * .5 if index == 3 else 0.
 	_cam_pitch = PITCHES[index]
 	cam.fov = 85. if index == COCKPIT else 64.
@@ -826,28 +824,24 @@ func _select_view(index: int) -> void:
 
 
 func _update_camera(delta: float) -> void:
-	var outside: bool = _view == COCKPIT and bike.trick != BikeScript.Trick.NONE
-	var cut := outside != _trick_camera
-	if cut:
-		_trick_camera = outside
-		bike._model.set_cockpit(not outside)
-		cam.fov = 64. if outside else 85.
-		cam.near = .05 if outside else .035
-		delta = 1.
-	if _view == COCKPIT and not outside:
-		# Keep the horizon level and the eyes centred over the bar on cross-slopes.
+	if _view == COCKPIT:
 		cam.global_position = bike._model.to_global(Vector3(0, 1.49, .16))
-		cam.global_position -= bike.global_basis.x * (.09 * sin(-bike.rotation.z))
-		var direction: Vector3 = bike.forward_dir()
-		direction.y = -tan(clampf(bike.rotation.x + .40 + bike.balance_pitch * .45, -.52, .94))
-		cam.look_at(cam.global_position + direction, Vector3.UP)
-		if cut:
-			cam.reset_physics_interpolation()
+		# Follow the actual stunt transform, including full spins and flips.
+		# Use the model's up vector so inverted tricks do not singularly flip look_at.
+		if bike.airborne and bike.trick != BikeScript.Trick.NONE:
+			var stunt_basis: Basis = bike._model.global_basis.orthonormalized()
+			var gaze := stunt_basis * Vector3(0, -sin(.40), cos(.40))
+			cam.look_at(cam.global_position + gaze, stunt_basis.y)
+		else:
+			cam.global_position -= bike.global_basis.x * (.09 * sin(-bike.rotation.z))
+			var direction: Vector3 = bike.forward_dir()
+			direction.y = -tan(clampf(bike.rotation.x + .40 + bike.balance_pitch * .45, -.52, .94))
+			cam.look_at(cam.global_position + direction, Vector3.UP)
 		return
 	_camera_heading = lerp_angle(_camera_heading, bike.heading, minf(delta * 10., 1.))
-	var cam_angle: float = _camera_heading + (1.1 if outside else _cam_yaw)
-	var dist: float = DISTANCES[3 if outside else _view]
-	var pitch := .32 if outside else _cam_pitch
+	var cam_angle: float = _camera_heading + _cam_yaw
+	var dist: float = DISTANCES[_view]
+	var pitch := _cam_pitch
 	var y := sin(pitch) * dist
 	var horiz := cos(pitch) * dist
 	# Behind the bike = opposite of its forward direction.
@@ -868,8 +862,6 @@ func _update_camera(delta: float) -> void:
 		if point.y < clearance:
 			cam.global_position.y += (clearance - point.y) / t
 	cam.look_at(focus, Vector3.UP)
-	if cut:
-		cam.reset_physics_interpolation()
 
 
 func _exit_tree() -> void:
