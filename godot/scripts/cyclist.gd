@@ -355,6 +355,7 @@ func set_cockpit(enabled: bool) -> void:
 		for part in attachment.get_children():
 			if part is MeshInstance3D:
 				part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY if hide_body else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+				part.transparency = 0.45 if enabled and is_arm else 0.0
 			for detail in part.get_children():
 				detail.visible = not hide_body
 
