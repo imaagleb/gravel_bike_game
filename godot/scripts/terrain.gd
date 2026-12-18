@@ -75,6 +75,7 @@ var _mushroom_cap := SphereMesh.new()
 var _meadow_carpet: ArrayMesh
 var _water_material := ShaderMaterial.new()
 var coast: CoastRoute
+var _mountain_surface := preload("res://scripts/mountain_surface.gd").new()
 
 
 func _init() -> void:
@@ -468,18 +469,16 @@ func _alpine_axes(p: Vector2, x: float) -> Vector2:
 
 
 func _mountains(p: Vector2, hills: float) -> float:
-	var pass_x := _pass_x(p)
-	var axes := _alpine_axes(p,pass_x).abs()
-	# Both trail families follow broad, gently rolling valley floors.
-	# Rounded hills rise between the trails rather than across their centreline.
-	var ridge_x := smoothstep(30.,192.,axes.x)
-	var ridge_z := smoothstep(30.,247.,axes.y)
-	var broad := _height_noise.get_noise_2d(p.x*.22,p.y*.22)
-	var summit := 32.+14.*smoothstep(-.6,.6,broad)
-	var shore := coast_radius(p.angle())-p.length()
-	var valley_floor := lerpf(SEA_LEVEL+4.5,8.+4.5*sin(p.x*.0035)+3.5*cos(p.y*.004),smoothstep(80.,680.,shore))
-	var lift := ridge_x*ridge_z*summit*smoothstep(1100.,1420.,pass_x)*smoothstep(75.,420.,shore)
-	return lerpf(hills,valley_floor+lift,smoothstep(940.,1370.,p.x))
+	# The watershed is independent of the trail network. Warp long ridges
+	# with low-frequency noise, then break up their flanks at a finer scale.
+	var warp := _height_noise.get_noise_2d(p.x*.46, p.y*.46)
+	var q := p + Vector2(97., -61.) * warp
+	var massif := _height_noise.get_noise_2d(q.x*.58 + 710., q.y*.42)
+	var folds := _height_noise.get_noise_2d(q.x*1.4, q.y*.94 + 517.)
+	var ridge := 1. - smoothstep(.0, .64, absf(massif))
+	var shore := coast_radius(p.angle()) - p.length()
+	var upland := 13. + 40.*ridge*ridge + 17.*warp + 13.*folds + hills*.25
+	return lerpf(SEA_LEVEL + 4.5, upland, smoothstep(125., 480., shore))
 
 func _base_sample(x: float, z: float) -> float:
 	var hills := _height_noise.get_noise_2d(x, z) * HILL_AMPLITUDE
@@ -573,12 +572,19 @@ func _height_sample(x: float, z: float) -> float:
 	if x == MOUNTAIN_START and fmod(z,2.) != 0.:
 		var z0 := floorf(z*.5)*2.
 		return lerpf(_height_sample(x,z0),_height_sample(x,z0+2.),(z-z0)*.5)
-	var road_sample := coast.road_sample(Vector2(x,z))
+	var p := Vector2(x,z)
+	var road_sample := coast.road_sample(p)
+	if road_sample.x <= 3.:
+		return road_sample.y
+	if x <= _mountain_surface.ORIGIN.x:
+		return _ungraded_height(p, road_sample)
+	return _mountain_surface.height(self, p, road_sample)
+
+
+func _ungraded_height(p: Vector2, road_sample: Vector2) -> float:
 	if road_sample.x <= 6.:
 		return road_sample.y
-	var natural := _natural_height(x, z)
-	if road_sample.x >= CoastRoute.TrainingLoop.SHOULDER:
-		return natural
+	var natural := _natural_height(p.x, p.y)
 	var blend := smoothstep(6., CoastRoute.TrainingLoop.SHOULDER, road_sample.x)
 	return lerpf(road_sample.y, natural, blend)
 
@@ -1421,7 +1427,45 @@ func _block(parent: Node3D, pos: Vector3, size: Vector3, tint: String, solid := 
 		_add_obstacle(parent,Transform3D(Basis.IDENTITY,pos),shape)
 
 
+func _build_overlook(track, title: String) -> void:
+	# Pick the clearer side of the crest. Stay in the vegetation-free shoulder.
+	var crest := 0
+	for i in track.points.size():
+		if track._height[i] > track._height[crest]:
+			crest = i
+	var p: Vector2 = track.points[crest]
+	var facing: Vector2 = (track.points[crest+1] - track.points[crest-1]).normalized().orthogonal()
+	var a := p + facing * 14.
+	var b := p - facing * 14.
+	if height_at(a.x, a.y) > height_at(b.x, b.y):
+		facing = -facing
+	var center := p + facing * 4.
+	var deck := Node3D.new()
+	deck.position = Vector3(center.x, height_at(center.x, center.y) + .08, center.y)
+	deck.rotation.y = facing.angle_to(Vector2.DOWN)
+	add_child(deck)
+	for i in 8:
+		_block(deck, Vector3(0, -.07, -.875 + i * .25), Vector3(4, .14, .244), "a47b52", false, 0)
+	for x in [-1.9, 0., 1.9]:
+		_block(deck, Vector3(x, .04, .91), Vector3(.14, 2., .14), "735034", true, 1)
+	for y in [.48, 1.]:
+		_block(deck, Vector3(0, y, .91), Vector3(4., .1, .12), "966941", true, 0)
+	var marker := Label3D.new()
+	marker.text = "%s  ·  %.0f м" % [title, deck.position.y - SEA_LEVEL]
+	marker.font_size = 48
+	marker.pixel_size = .005
+	marker.position = Vector3(0, 1.32, .91)
+	marker.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	marker.visibility_range_end = 58.
+	deck.add_child(marker)
+	for child in deck.get_children():
+		if child is MeshInstance3D:
+			child.visibility_range_end = 160.
+
+
 func _build_landmarks() -> void:
+	for id in [13, 14, 15]:
+		_build_overlook(coast.tracks[id], coast.COURSES[id][0])
 	var town := preload("res://scripts/hanasato.gd").new()
 	town.position = Vector3(TOWN.x, DECK, TOWN.y)
 	add_child(town)

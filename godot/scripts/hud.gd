@@ -9,10 +9,12 @@ var _trick: Label
 var _feedback: Tween
 var _meter := Control.new()
 var _rider
+var _climb := preload("res://scripts/climb_profile.gd").new()
 
 
 func _ready() -> void:
 	_setup_panel()
+	add_child(_climb)
 	_label = Label.new()
 	_label.position = Vector2(20, 94)
 	_label.add_theme_font_size_override("font_size", 17)
@@ -130,6 +132,7 @@ func _update_cadence() -> void:
 
 func update_meter(rider) -> void:
 	_rider = rider
+	_climb.refresh(rider.route)
 	_meter.visible = not rider.route.active
 	if _meter.visible:
 		_meter.queue_redraw()

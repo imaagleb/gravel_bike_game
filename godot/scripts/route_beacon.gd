@@ -31,6 +31,12 @@ func setup(world: WorldGenerator, index: int) -> void:
 	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(ring)
 	_sign.text = "%s · %d мин\nСТАРТ\n⌄" % [course.COURSES[index][0], course.COURSES[index][1]]
+	if index >= 13:
+		const Grades := preload("res://scripts/grade_scale.gd")
+		var grade: float = course.COURSES[index][6] * 100.
+		var band := Grades.band(grade)
+		_sign.text = "%s · %d мин\n%s · %.1f%%\nСТАРТ  ⌄" % [course.COURSES[index][0], course.COURSES[index][1], Grades.LABELS[band], grade]
+		tint = Color(Grades.COLORS[band])
 	_sign.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	_sign.modulate = tint
 	_sign.outline_modulate = Color("08222c")

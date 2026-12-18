@@ -16,9 +16,9 @@ const COURSES := [
 	["Песчаная дуга", 30, Vector2(-1220,-398), Vector2(375,165), 4, 3, .027, 1.],
 	["Дюны запада", 20, Vector2(-975,-1110), Vector2(290,199), 4, 2, .082, 2.],
 	["Три вершины", 22, Vector2(375,-1240), Vector2(192,285), 5, 3, .092, 2.],
-	["Каменный лог", 25, Vector2(944,-1000), Vector2(238,172), 4, 2, .085, 4.],
-	["Северный склон", 28, Vector2(1310,650), Vector2(306,180), 3, 2, .095, 12.],
-	["Восточный пик", 30, Vector2(1390,-270), Vector2(301,318), 5, 2, .105, 9.],
+	["Каменный лог", 25, Vector2(960,-1016), Vector2(238,172), 4, 2, .085, 1.],
+	["Северный склон", 28, Vector2(1326,706), Vector2(306,180), 3, 2, .095, -6.5],
+	["Восточный пик", 30, Vector2(1358,-414), Vector2(301,318), 5, 2, .105, -5.],
 ]
 const GROUPS := [[0, 6, 7, 8, 9, 10], [1, 2, 3, 4, 5], [11, 12, 13, 14, 15]]
 const LEVELS := ["Лёгкие", "Средние", "Сложные"]
@@ -55,7 +55,7 @@ func _init(world: Node3D) -> void:
 	_world = world
 	for i in range(6, COURSES.size()):
 		var spec: Array = COURSES[i]
-		var track := TrainingLoop.new(spec[2], spec[3], spec[4], spec[5], spec[6], spec[7])
+		var track := TrainingLoop.new(spec[2], spec[3], spec[4], spec[5], spec[6], spec[7], i >= 13)
 		tracks[i] = track
 		# Index nearby loops once, including the shoulders. The map can
 		# read this index from its tile worker without mutating it.
@@ -206,6 +206,11 @@ func at(metres: float) -> Vector2:
 	var d := fposmod(_entry + metres * _direction, length)
 	var i := clampi(lengths.bsearch(d), 1, lengths.size() - 1)
 	return points[i-1].lerp(points[i], inverse_lerp(lengths[i-1], lengths[i], d))
+
+
+func elevation_at(metres: float) -> float:
+	var p := at(metres)
+	return _world.riding_height(p.x, p.y)
 
 
 func start(heading := Vector2.ZERO, offset := Vector2.ZERO) -> void:

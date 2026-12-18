@@ -1,16 +1,15 @@
 extends SceneTree
 # Run from the Godot project directory:
 # godot --headless --path . --script res://tools/audit_mountain_grades.gd
-const Terrain := preload("res://scripts/terrain.gd")
 const STEP := 2
 const TARGET := 12.0
-const LIMIT := 15.0
+const LIMIT := preload("res://scripts/grade_scale.gd").LIMIT
 
 func _initialize() -> void:
 	call_deferred("_audit")
 
 func _audit() -> void:
-	var world := Terrain.new()
+	var world = load("res://scripts/terrain.gd").new()
 	var out := FileAccess.open("user://mountain_grades.csv",FileAccess.WRITE)
 	if out == null:
 		world.free()
@@ -29,7 +28,7 @@ func _audit() -> void:
 			if world._trail_distance(p.x,p.y) > .13:
 				continue
 			# Test every locally connected trail direction, including junctions.
-			var h := world.riding_height(p.x,p.y)
+			var h: float = world.riding_height(p.x,p.y)
 			for direction in [Vector2(1,0),Vector2(0,1),Vector2(1,1),Vector2(1,-1)]:
 				var q: Vector2 = p + direction*STEP
 				if world._trail_distance(q.x,q.y) > .13 or world.water_distance(q) < 5.:
