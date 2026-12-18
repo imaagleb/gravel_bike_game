@@ -368,9 +368,7 @@ func _draw() -> void:
 	for p in [Vector2(0,-12), Vector2(8,8),Vector2(0,5),Vector2(-8,8)]:
 		arrow.append(here + p.rotated(-bike.rotation.y))
 	draw_colored_polygon(arrow,LIME if full else Color("#487fff"))
-	if not full:
-		draw_arc(size*.5,size.x*.5-2.,0.,TAU,96,INK,4.,true)
-		draw_arc(size*.5,size.x*.5-4.,0.,TAU,96,Color("#487fff"),1.,true)
+
 		return
 	draw_rect(Rect2(Vector2.ZERO,size),INK,false,5.)
 	draw_circle(Vector2(size.x-19,19),13,INK)
