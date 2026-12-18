@@ -40,6 +40,7 @@ func _ready() -> void:
 	_meter.z_index = 5
 	_meter.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_meter.draw.connect(_draw_meter)
+	_meter.hide()
 
 
 func _setup_panel() -> void:
@@ -133,7 +134,9 @@ func _update_cadence() -> void:
 func update_meter(rider) -> void:
 	_rider = rider
 	_climb.refresh(rider.route)
-	_meter.visible = not rider.route.active
+	var balancing: bool = rider.balance_side != 0.
+	var rotating: bool = rider.airborne and not rider.rotation_text().is_empty()
+	_meter.visible = not rider.route.active and (balancing or rotating)
 	if _meter.visible:
 		_meter.queue_redraw()
 
@@ -153,6 +156,8 @@ func _draw_meter() -> void:
 		_meter.draw_string(font,Vector2(-100-width/2,-12),angles,HORIZONTAL_ALIGNMENT_LEFT,-1,18,lime)
 		return
 	var active: bool = _rider.balance_side != 0.
+	if not active:
+		return
 	var label := "Баланс"
 	var pad := RideControls.mode == RideControls.Mode.GAMEPAD
 	var hint := ("LB + ↕" if _rider.manual_drive else "Стик ↕") if pad else "W / S"
