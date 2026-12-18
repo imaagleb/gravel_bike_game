@@ -470,16 +470,16 @@ func _alpine_axes(p: Vector2, x: float) -> Vector2:
 func _mountains(p: Vector2, hills: float) -> float:
 	var pass_x := _pass_x(p)
 	var axes := _alpine_axes(p,pass_x).abs()
-	var rise := smoothstep(8.,185.,axes.y)
-	var crest := 1.-absf(_height_noise.get_noise_2d(p.x*.73,p.y*.65))
-	var spur := 1.-absf(_color_noise.get_noise_2d(p.x*.39,p.y*.39))
-	var summit := 50.+48.*crest*crest+14.*spur+15.*sin(p.x*.022+p.y*.009)
-	var foothills := 6.+2.5*sin(p.x*.012)+1.8*cos(p.y*.011)
-	var ridge := lerpf(8.,summit,smoothstep(9.,146.,axes.x+24.*spur))
+	# Both trail families follow broad, gently rolling valley floors.
+	# Rounded hills rise between the trails rather than across their centreline.
+	var ridge_x := smoothstep(18.,192.,axes.x)
+	var ridge_z := smoothstep(20.,247.,axes.y)
+	var broad := _height_noise.get_noise_2d(p.x*.22,p.y*.22)
+	var summit := 38.+16.*smoothstep(-.6,.6,broad)
 	var shore := coast_radius(p.angle())-p.length()
-	var valley_floor := lerpf(SEA_LEVEL+4.5,foothills,smoothstep(115.,460.,shore))
-	var lift := rise*ridge*smoothstep(1100.,1210.,pass_x)*smoothstep(42.,265.,shore)
-	return lerpf(hills,valley_floor+lift,smoothstep(940.,1170.,p.x))
+	var valley_floor := lerpf(SEA_LEVEL+4.5,8.+2.2*sin(p.x*.0035)+1.8*cos(p.y*.004),smoothstep(115.,560.,shore))
+	var lift := ridge_x*ridge_z*summit*smoothstep(1100.,1420.,pass_x)*smoothstep(75.,420.,shore)
+	return lerpf(hills,valley_floor+lift,smoothstep(940.,1370.,p.x))
 
 func _base_sample(x: float, z: float) -> float:
 	var hills := _height_noise.get_noise_2d(x, z) * HILL_AMPLITUDE
@@ -1085,7 +1085,7 @@ func _scatter(chunk: Node3D, origin: Vector2, coord: Vector2i, ramp: Ramp, grid:
 				continue
 			var alpine := mountain_weight(world)
 			if alpine > .1:
-				if rng.randf() < alpine*smoothstep(12.,42.,pos.y) or rng.randf() < .72*alpine:
+				if rng.randf() < alpine*smoothstep(30.,65.,pos.y)*.65 or rng.randf() < .20*alpine:
 					continue
 				if alpine > .5:
 					var conifer := "fir" if rng.randf() < .5 else "spruce"
@@ -1124,7 +1124,7 @@ func _scatter(chunk: Node3D, origin: Vector2, coord: Vector2i, ramp: Ramp, grid:
 				stone.radius = scale_x*.67
 				_add_obstacle(chunk,Transform3D(Basis.IDENTITY,pos),stone)
 			continue
-		if pos.y > 35. and mountain_weight(world) > .5:
+		if pos.y > 60. and mountain_weight(world) > .5:
 			continue
 		match i % 3:
 			0:
@@ -1138,7 +1138,7 @@ func _scatter(chunk: Node3D, origin: Vector2, coord: Vector2i, ramp: Ramp, grid:
 				stems.append(Transform3D(yaw,pos+Vector3.UP*.075))
 				caps.append(Transform3D(yaw,pos+Vector3.UP*.16))
 
-	var pilot := (origin + Vector2(32,32)).distance_to(VISUAL_PILOT_CENTER) <= 200.
+	var pilot := true
 	# Dense grass across the meadow, but almost none on the bare gravel trail.
 	for i in range(GRASS_PER_CHUNK):
 		if i % 32 == 0 and _budget_used():
@@ -1205,7 +1205,7 @@ func _scatter(chunk: Node3D, origin: Vector2, coord: Vector2i, ramp: Ramp, grid:
 		# Separate visual RNG: never change existing obstacle or tree placement.
 		var detail_rng := RandomNumberGenerator.new()
 		detail_rng.seed = hash(coord) + 17421
-		var spacing := float([.85,.60,.45][Graphics.foliage])
+		var spacing := float([1.10,.80,.60][Graphics.foliage])
 		var side := ceili(64./spacing)
 		for i in range(side*side):
 			if i % 16 == 0 and _budget_used():
@@ -1218,7 +1218,7 @@ func _scatter(chunk: Node3D, origin: Vector2, coord: Vector2i, ramp: Ramp, grid:
 			if _reserved(world.x,world.y,1.) or _clear_for_jump(world,ramp) or inland(world)<20.:
 				continue
 			var trail := _trail_distance(world.x, world.y)
-			if trail < .13 or sand_weight(world) >= .5:
+			if trail < .13 or sand_weight(world) >= .5 or (mountain_weight(world) > .5 and grid.scatter_height(world, origin, self) > 60.):
 				continue
 			var habitat := _grass_habitat(world, trail)
 			if _grass_sample(world) >= habitat.x:
