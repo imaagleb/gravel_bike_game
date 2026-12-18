@@ -472,12 +472,12 @@ func _mountains(p: Vector2, hills: float) -> float:
 	var axes := _alpine_axes(p,pass_x).abs()
 	# Both trail families follow broad, gently rolling valley floors.
 	# Rounded hills rise between the trails rather than across their centreline.
-	var ridge_x := smoothstep(18.,192.,axes.x)
-	var ridge_z := smoothstep(20.,247.,axes.y)
+	var ridge_x := smoothstep(30.,192.,axes.x)
+	var ridge_z := smoothstep(30.,247.,axes.y)
 	var broad := _height_noise.get_noise_2d(p.x*.22,p.y*.22)
-	var summit := 38.+16.*smoothstep(-.6,.6,broad)
+	var summit := 32.+14.*smoothstep(-.6,.6,broad)
 	var shore := coast_radius(p.angle())-p.length()
-	var valley_floor := lerpf(SEA_LEVEL+4.5,8.+2.2*sin(p.x*.0035)+1.8*cos(p.y*.004),smoothstep(115.,560.,shore))
+	var valley_floor := lerpf(SEA_LEVEL+4.5,8.+4.5*sin(p.x*.0035)+3.5*cos(p.y*.004),smoothstep(80.,680.,shore))
 	var lift := ridge_x*ridge_z*summit*smoothstep(1100.,1420.,pass_x)*smoothstep(75.,420.,shore)
 	return lerpf(hills,valley_floor+lift,smoothstep(940.,1370.,p.x))
 
