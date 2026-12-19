@@ -11,8 +11,16 @@ func _process(delta: float) -> void:
 	elapsed += delta
 	queue_redraw()
 	if elapsed >= 2.0:
-		set_process(false)
-		get_tree().change_scene_to_file("res://scenes/menu.tscn")
+		_open_menu()
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo:
+		get_viewport().set_input_as_handled()
+		_open_menu()
+
+func _open_menu() -> void:
+	set_process(false)
+	get_tree().change_scene_to_file("res://scenes/menu.tscn")
 
 func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), Color("101319"))

@@ -13,6 +13,7 @@ var mats := {}
 var hud: Label
 @export var winter := false
 var loading := true
+var world_progress := 0.0
 var _audio := AudioManager.new()
 
 func center(z: float) -> float:
@@ -115,6 +116,7 @@ func _ready() -> void:
 		cone(Vector3(x,h*0.86,z),18,h*0.28,material(Color("#edf2fa")),6)
 	for i in range(520):
 		if i % 40 == 0:
+			world_progress = 0.55 + 0.25 * i / 520.0
 			await get_tree().process_frame
 		var z := rng.randf_range(-25,MAP_LENGTH+40.)
 		var x := center(z) + rng.randf_range(-65,-7)
@@ -125,6 +127,7 @@ func _ready() -> void:
 		tree(x,z,rng.randf_range(0.5,1.1))
 	for i in range(400):
 		if i % 40 == 0:
+			world_progress = 0.8 + 0.15 * i / 400.0
 			await get_tree().process_frame
 		var z := rng.randf_range(0,MAP_LENGTH)
 		var x := center(z) + rng.randf_range(3.2,9.0) * (-1.0 if i%2 == 0 else 1.0)
@@ -170,6 +173,7 @@ func build_ground() -> void:
 		var cols := 6 if band == 1 else 30
 		for j in range(640):
 			if j % 64 == 0:
+				world_progress = 0.55 * (band + j / 640.0) / 3.0
 				await get_tree().process_frame
 			var z := -40.0 + j*2.0
 			for i in range(cols):

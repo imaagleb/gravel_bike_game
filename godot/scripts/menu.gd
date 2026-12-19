@@ -387,13 +387,7 @@ func _quit_game() -> void:
 
 
 func _start_ride(routes := false) -> void:
-	var ride = load(RIDE_SCENE).instantiate()
-	ride.open_map_on_start = routes
-	var error := get_tree().change_scene_to_node(ride)
-	if error != OK:
-		_lbl_hint.show()
-		_lbl_hint.text = "Не удалось загрузить трассу. Попробуйте ещё раз."
-		push_error("Could not start ride: %s" % error_string(error))
+	_open_map(RIDE_SCENE, routes)
 
 
 func _style(fill: Color, border: Color, radius: int, padding: int = 0) -> StyleBoxFlat:
@@ -430,11 +424,18 @@ func _start_frostland() -> void:
 	_open_map("res://visual_benchmark/frostland.tscn")
 
 
-func _open_map(path: String) -> void:
-	var error := get_tree().change_scene_to_file(path)
-	if error != OK:
+func _open_map(path: String, routes := false) -> void:
+	var root := get_tree().root
+	if root.has_node("MapLoading"):
+		return
+	var screen := preload("res://scripts/map_loading.gd").new()
+	screen.name = "MapLoading"
+	root.add_child(screen)
+	screen.failed.connect(func(error: Error):
 		_lbl_hint.show()
 		_lbl_hint.text = "Ошибка загрузки карты: " + error_string(error)
+	)
+	screen.load_map(path, routes)
 
 func _toggle_audio() -> void:
 	_graphics_panel.hide()
