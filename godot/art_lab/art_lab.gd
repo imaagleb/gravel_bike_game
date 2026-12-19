@@ -157,6 +157,8 @@ func build_vegetation() -> void:
 	patch.material_override = grass_mat
 	patch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(patch)
+	if _custom_grove():
+		return
 	var species := ["Birch","Pine"]
 	for kind in species:
 		var variants: Array[PackedScene] = []
@@ -212,3 +214,57 @@ func _green_birch(node: Node) -> void:
 					mesh_node.set_surface_override_material(i,summer)
 	for child in node.get_children():
 		_green_birch(child)
+
+func _custom_grove() -> bool:
+	var assets: Array[PackedScene] = []
+	for variant in range(1,6):
+		for lod in range(3):
+			var path := "res://models/trees/Graveloop/GL_Birch_%02d_LOD%d.glb" % [variant,lod]
+			if not ResourceLoader.exists(path):
+				return false
+			var asset := load(path) as PackedScene
+			if asset == null:
+				return false
+			assets.append(asset)
+	var gen := RandomNumberGenerator.new()
+	gen.seed = 190105
+	var positions: Array[Vector3] = []
+	for group in [Vector2(-13,32),Vector2(-29,78),Vector2(-20,130),Vector2(-39,190),Vector2(-17,224)]:
+		for attempt in range(28):
+			var z := clampf(group.y + gen.randfn(0,12),5,245)
+			var x := center(z) + group.x + gen.randfn(0,8)
+			if absf(x-center(z)) < 5.5 or x > 28 or x < -105:
+				continue
+			var pos := Vector3(x,height_at(x,z),z)
+			var clear := true
+			for other in positions:
+				if pos.distance_squared_to(other) < 16.0:
+					clear = false
+					break
+			if not clear:
+				continue
+			positions.append(pos)
+			var tree := Node3D.new()
+			add_child(tree)
+			tree.position = pos
+			tree.rotation.y = gen.randf_range(0,TAU)
+			var h := gen.randf_range(0.75,1.22)
+			var w := h * gen.randf_range(0.85,1.15)
+			tree.scale = Vector3(w,h,w)
+			var variant := gen.randi_range(0,4)
+			for lod in range(3):
+				var model := assets[variant*3+lod].instantiate() as Node3D
+				tree.add_child(model)
+				_tree_lod(model,lod)
+	print("Art Lab custom birches: ",positions.size())
+	return true
+
+func _tree_lod(node: Node, lod: int) -> void:
+	if node is GeometryInstance3D:
+		var geometry := node as GeometryInstance3D
+		geometry.visibility_range_begin = [0.0,18.0,45.0][lod]
+		geometry.visibility_range_end = [18.0,45.0,150.0][lod]
+		if lod == 2:
+			geometry.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for child in node.get_children():
+		_tree_lod(child,lod)
