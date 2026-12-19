@@ -66,6 +66,7 @@ func _ready() -> void:
 	water.shader = preload("res://visual_benchmark/alpine_ocean.gdshader")
 	mesh_at(river,Vector3(85,0,125),water)
 	build_vegetation()
+	build_landscape_backdrop(grass)
 	var layer := CanvasLayer.new()
 	add_child(layer)
 	hud = Label.new()
@@ -85,8 +86,8 @@ func _ready() -> void:
 
 func reset_ride() -> void:
 	bike.position = Vector3(center(15),height_at(center(15),15)+0.05,15)
-	bike.heading = 0.0
-	bike.rotation = Vector3.ZERO
+	bike.heading = atan2(center(16)-center(15),1.0)
+	bike.rotation = Vector3(0,bike.heading,0)
 	bike.velocity = Vector3.ZERO
 	bike.airborne = false
 	bike.speed = 0.0
@@ -134,7 +135,9 @@ func build_vegetation() -> void:
 	mm.instance_count = 100000
 	for i in range(mm.instance_count):
 		var z := rng.randf_range(1,249)
-		var x := center(z) + rng.randf_range(2.7,12.0) * (-1.0 if i%2 == 0 else 1.0)
+		var x := center(z) + rng.randf_range(2.7,38.0) * (-1.0 if i%2 == 0 else 1.0)
+		if x > 30.0:
+			x = center(z)-rng.randf_range(3.0,38.0)
 		var scale_factor := rng.randf_range(0.55,1.35)
 		mm.set_instance_transform(i,Transform3D(Basis(Vector3.UP,rng.randf_range(0,TAU)).scaled(Vector3.ONE*scale_factor),Vector3(x,height_at(x,z)+0.0,z)))
 		mm.set_instance_color(i,Color.WHITE.lerp(Color("#779b50"),rng.randf()))
@@ -162,3 +165,20 @@ func build_vegetation() -> void:
 			tree_node.position = Vector3(x,height_at(x,z),z)
 			tree_node.rotation.y = rng.randf_range(0,TAU)
 			tree_node.scale = Vector3.ONE*rng.randf_range(0.75,1.25)
+
+func build_landscape_backdrop(mat: Material) -> void:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for iz in range(80):
+		for ix in range(80):
+			var x := -600.0+ix*15.0
+			var z := -475.0+iz*15.0
+			if x > -150 and x < 150 and z > -15 and z < 265:
+				continue
+			for p in [Vector2(x,z),Vector2(x+15,z),Vector2(x+15,z+15),Vector2(x,z),Vector2(x+15,z+15),Vector2(x,z+15)]:
+				var edge := maxf(absf(p.x)-135.0,maxf(-p.y,p.y-250.0))
+				var hills := 8.0+12.0*sin(p.x*.012+p.y*.007)+9.0*cos(p.y*.019-p.x*.008)
+				var y := lerpf(-5.0,hills,smoothstep(0.0,150.0,edge))
+				st.add_vertex(Vector3(p.x,y,p.y))
+	st.generate_normals()
+	mesh_at(st.commit(),Vector3.ZERO,mat)
