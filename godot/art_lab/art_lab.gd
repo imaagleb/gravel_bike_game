@@ -250,10 +250,17 @@ func _custom_grove() -> bool:
 			tree.position = pos
 			tree.rotation.y = gen.randf_range(0,TAU)
 			var age := gen.randf()
-			var h := gen.randf_range(0.48,0.75) if age < 0.25 else (gen.randf_range(1.15,1.48) if age > 0.80 else gen.randf_range(0.78,1.12))
+			# Three age cohorts: saplings, middle-aged trees and mature canopy.
+			var h: float
+			if age < 0.30:
+				h = gen.randf_range(0.18,0.40)
+			elif age < 0.72:
+				h = gen.randf_range(0.70,1.02)
+			else:
+				h = gen.randf_range(1.38,1.85)
 			var trunk_class := gen.randi_range(0,2)
 			var crown_class := gen.randi_range(0,2)
-			var w: float = h * [0.68,1.0,1.35][trunk_class]
+			var w: float = pow(h, 1.12) * [0.68,1.0,1.35][trunk_class]
 			tree.scale = Vector3(w,h,w)
 			var variant := gen.randi_range(0,4)
 			for lod in range(3):
