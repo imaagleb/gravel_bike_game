@@ -226,6 +226,13 @@ func _custom_grove() -> bool:
 			if asset == null:
 				return false
 			assets.append(asset)
+	var v4: Array[PackedScene] = []
+	for lod in range(3):
+		var file := "res://models/trees/Graveloop/GL_Birch_01_V4_LOD%d.glb" % lod
+		if ResourceLoader.exists(file):
+			var packed := load(file) as PackedScene
+			if packed != null:
+				v4.append(packed)
 	var debris: Dictionary = {}
 	for kind: String in ["Dead","Fallen","Uprooted","Rooted"]:
 		var levels: Array[PackedScene] = []
@@ -318,11 +325,15 @@ func _custom_grove() -> bool:
 			var density_roll := foliage_rng.randf()
 			var density: int = 0 if density_roll < 0.15 else (1 if density_roll < 0.50 else 2)
 			for lod in range(3):
-				var model := assets[variant*3+lod].instantiate() as Node3D
+				var use_v4 := v4.size() == 3 and variant == 0
+				var model := (v4[lod] if use_v4 else assets[variant*3+lod]).instantiate() as Node3D
 				tree.add_child(model)
 				_tree_lod(model,lod)
 				_shape_birch(model, crown_class, trunk_class, shape_cache)
-				_fill_birch_crown(model, density, lod, shape_cache)
+				if not use_v4:
+					_fill_birch_crown(model, density, lod, shape_cache)
+				else:
+					_v4_cutout(model)
 	print("Art Lab custom birches: ",positions.size())
 	return true
 
@@ -432,3 +443,18 @@ func _fill_birch_crown(node: Node, density: int, lod: int, cache: Dictionary) ->
 	for child in children:
 		_fill_birch_crown(child,density,lod,cache)
 
+
+func _v4_cutout(node: Node) -> void:
+	if node is MeshInstance3D:
+		var inst := node as MeshInstance3D
+		if inst.mesh != null:
+			for i in range(inst.mesh.get_surface_count()):
+				var original := inst.get_active_material(i) as StandardMaterial3D
+				if original != null and "v4 foliage" in original.resource_name.to_lower():
+					var cutout := original.duplicate() as StandardMaterial3D
+					cutout.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+					cutout.alpha_scissor_threshold = 0.35
+					cutout.cull_mode = BaseMaterial3D.CULL_DISABLED
+					inst.set_surface_override_material(i,cutout)
+	for child in node.get_children():
+		_v4_cutout(child)
