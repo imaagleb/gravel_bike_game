@@ -50,9 +50,15 @@ var _ocean := false
 var _heading := Vector2.ZERO
 var _pause_fade := 0.
 var _pause_gains := {}
+var _music := AudioStreamPlayer.new()
+var _music_fade := 0.
 
 func _ready() -> void:
 	set_process(false)
+	_music.stream = preload("res://audio/pause_music.res")
+	_music.bus = "UI"
+	_music.volume_db = -80.
+	add_child(_music)
 	for key: String in SOUNDS:
 		var looped := key not in ["jump", "land"]
 		var stream: AudioStream = SOUNDS[key]
@@ -87,14 +93,21 @@ func set_paused(paused: bool) -> void:
 	if _paused == paused:
 		return
 	_paused = paused
+	if paused:
+		if _music.stream_paused:
+			_music.stream_paused = false
+		elif not _music.playing:
+			_music.play()
 	_pause_gains.clear()
 	for player in get_children():
+		if player == _music:
+			continue
 		if paused:
 			_pause_gains[player] = player.volume_linear
 		else:
 			player.stream_paused = false
 	_pause_fade = 1.
-	set_process(paused)
+	set_process(true)
 
 func stop_playback() -> void:
 	_paused = true
@@ -103,12 +116,19 @@ func stop_playback() -> void:
 		player.stop()
 
 func _process(delta: float) -> void:
+	var target := 1. if _paused else 0.
+	_music_fade = move_toward(_music_fade, target, delta / (1.2 if _paused else .45))
+	_music.volume_linear = maxf(.0001, .32 * smoothstep(0., 1., _music_fade))
+	if not _paused and _music_fade == 0.:
+		_music.stream_paused = true
 	_pause_fade = maxf(0., _pause_fade - delta / .10)
 	for player in _pause_gains:
 		player.volume_linear = maxf(.0001, _pause_gains[player] * _pause_fade)
 		if _pause_fade == 0.:
 			player.stream_paused = true
 	if _pause_fade == 0.:
+		_pause_gains.clear()
+	if _pause_fade == 0. and _music_fade == target:
 		set_process(false)
 
 func _fade(key: String, gain: float, weight: float, pitch := 1.) -> void:

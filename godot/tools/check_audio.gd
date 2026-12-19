@@ -109,7 +109,27 @@ func run() -> void:
 	check(audio.water.volume_linear < .002 and playback == audio.water.get_stream_playback(), "continuous water loop")
 	audio.set_paused(true)
 	audio._process(.12)
+	var song: AudioStreamPlayer = audio._music
+
+	check(song.playing and song.stream.loop and song.volume_linear < .03, "music fades in")
+	audio._process(1.2)
+	check(song.volume_linear > .3 and not song.stream_paused, "pause music audible")
+	song.seek(song.stream.get_length() - .1)
+	var voice := song.get_stream_playback()
+	await create_timer(.7).timeout
+	check(song.playing and voice.get_loop_count() > 0, "music wraps at end")
+	audio.set_paused(false)
+	audio._process(.2)
+	check(song.volume_linear > .01 and song.volume_linear < .3, "music fades out")
+	audio.set_paused(true)
+	audio._process(.2)
+	check(song.get_stream_playback() == voice, "rapid pause preserves music")
 	check(audio.water.stream_paused and audio.players["chain"].stream_paused, "pause")
+	audio.set_paused(false)
+	audio._process(.5)
+	check(song.stream_paused and song.volume_linear < .001, "music silent during ride")
+	audio.set_paused(true)
+	check(not song.stream_paused and song.get_stream_playback() == voice, "resume music")
 	audio.set_paused(false)
 	check(not audio.water.stream_paused and not audio.players["chain"].stream_paused, "resume")
 	var captures := {}
