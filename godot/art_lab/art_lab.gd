@@ -120,27 +120,38 @@ func _physics_process(delta: float) -> void:
 func build_vegetation() -> void:
 	var surface := SurfaceTool.new()
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for angle in [0.0, 1.05, 2.1]:
+	for k in range(9):
+		var angle := float(k)*2.39996
 		var b := Basis(Vector3.UP,angle)
-		for v in [Vector3(-0.035,0,0),Vector3(0.035,0,0),Vector3(0.045,0.23,0)]:
-			surface.add_vertex(b*v)
+		var h := rng.randf_range(0.13,0.28)
+		var w := rng.randf_range(0.012,0.023)
+		var lean := rng.randf_range(0.04,0.12)
+		for j in range(4):
+			var t := float(j)/4.0
+			var u := float(j+1)/4.0
+			var p := Vector3(lean*t*t,h*t,0)
+			var q := Vector3(lean*u*u,h*u,0)
+			var l := Vector3(0,0,w*(1.0-t))
+			var m := Vector3(0,0,w*(1.0-u))
+			for v in [p-l,p+l,q+m,p-l,q+m,q-m]:
+				surface.add_vertex(b*v)
 	surface.generate_normals()
 	var blade := surface.commit()
-	var grass_mat := material(Color("#638d35"))
+	var grass_mat := material(Color("#86ad49"))
 	grass_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.use_colors = true
 	mm.mesh = blade
-	mm.instance_count = 100000
+	mm.instance_count = 65000
 	for i in range(mm.instance_count):
 		var z := rng.randf_range(1,249)
 		var x := center(z) + rng.randf_range(2.7,38.0) * (-1.0 if i%2 == 0 else 1.0)
 		if x > 30.0:
 			x = center(z)-rng.randf_range(3.0,38.0)
-		var scale_factor := rng.randf_range(0.55,1.35)
+		var scale_factor := rng.randf_range(0.65,1.45)
 		mm.set_instance_transform(i,Transform3D(Basis(Vector3.UP,rng.randf_range(0,TAU)).scaled(Vector3.ONE*scale_factor),Vector3(x,height_at(x,z)+0.0,z)))
-		mm.set_instance_color(i,Color.WHITE.lerp(Color("#779b50"),rng.randf()))
+		mm.set_instance_color(i,Color.WHITE.lerp(Color("#9ab96b"),rng.randf()))
 	var patch := MultiMeshInstance3D.new()
 	patch.multimesh = mm
 	patch.material_override = grass_mat
@@ -164,7 +175,10 @@ func build_vegetation() -> void:
 			add_child(tree_node)
 			tree_node.position = Vector3(x,height_at(x,z),z)
 			tree_node.rotation.y = rng.randf_range(0,TAU)
-			tree_node.scale = Vector3.ONE*rng.randf_range(0.75,1.25)
+			var tree_scale := rng.randf_range(0.65,1.35)
+			tree_node.scale = Vector3(tree_scale*1.35,tree_scale,tree_scale*1.35)
+			if kind == "Birch":
+				_green_birch(tree_node)
 
 func build_landscape_backdrop(mat: Material) -> void:
 	var st := SurfaceTool.new()
@@ -182,3 +196,19 @@ func build_landscape_backdrop(mat: Material) -> void:
 				st.add_vertex(Vector3(p.x,y,p.y))
 	st.generate_normals()
 	mesh_at(st.commit(),Vector3.ZERO,mat)
+
+func _green_birch(node: Node) -> void:
+	if node is MeshInstance3D:
+		var mesh_node := node as MeshInstance3D
+		if mesh_node.mesh != null:
+			for i in range(mesh_node.mesh.get_surface_count()):
+				var original := mesh_node.get_active_material(i) as StandardMaterial3D
+				if original == null:
+					continue
+				var name_hint := (original.resource_name+" "+mesh_node.name).to_lower()
+				if "leaf" in name_hint or "leaves" in name_hint or "foliage" in name_hint:
+					var summer := original.duplicate() as StandardMaterial3D
+					summer.albedo_color = Color(0.72,1.0,0.65)
+					mesh_node.set_surface_override_material(i,summer)
+	for child in node.get_children():
+		_green_birch(child)
