@@ -88,7 +88,7 @@ func build(kind: String) -> ArrayMesh:
 			for i in 5:
 				var p := Vector3(cos(i*2.4),0,sin(i*2.4))*.35
 				var radius := _rng.randf_range(.12,.23)
-				var tint := Color("#467d27").lerp(Color("#91ae43"),_rng.randf())
+				var tint := Color("#527536").lerp(Color("#a2b94f"),_rng.randf())
 				for j in 22:
 					var a := .28+float(j)*(TAU-.56)/22.
 					var b := .28+float(j+1)*(TAU-.56)/22.

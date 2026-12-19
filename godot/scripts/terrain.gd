@@ -1016,8 +1016,8 @@ func _build_grass_mesh(pilot := false) -> ArrayMesh:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 90210
 	var blades := 24 if pilot else 7
-	var base_color := Color("315d38") if pilot else Color("438447")
-	var tip_color := Color("83a94d") if pilot else Color("bfdb54")
+	var base_color := Color("405f30") if pilot else Color("527536")
+	var tip_color := Color("a2b94f") if pilot else Color("a2b94f")
 	for b in range(blades):
 		var ang := TAU * float(b) / float(blades) + rng.randf_range(-0.4, 0.4)
 		var dir := Vector2(cos(ang), sin(ang))

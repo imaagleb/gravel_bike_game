@@ -2,8 +2,8 @@ shader_type spatial;
 render_mode cull_disabled;
 global uniform vec3 weather_wind;
 global uniform float weather_wet;
-uniform vec3 deep : source_color = vec3(.039,.212,.722);
-uniform vec3 shallows : source_color = vec3(.055,.32,.88);
+uniform vec3 deep : source_color = vec3(.078,.357,.627);
+uniform vec3 shallows : source_color = vec3(.137,.561,.753);
 uniform sampler2D scene_color : hint_screen_texture, filter_linear_mipmap;
 uniform sampler2D scene_depth : hint_depth_texture, filter_nearest;
 varying vec2 world;
@@ -76,7 +76,7 @@ void fragment(){
  float cb = sin(floor_pos.z*9.1+sin(floor_pos.x*6.3-t)*1.5-t*.6);
  float caustic = pow(clamp(1.-abs(ca+cb)*.5,0.,1.),9.)*exp(-depth*1.8)*(1.-clamp(weather_wet,0.,1.));
  bottom *= 1.+caustic*.24;
- vec3 water = mix(base,bottom*vec3(.18,.38,1.),clear*.52);
+ vec3 water = mix(base,bottom*vec3(.28,.65,1.),clear*.48);
  vec3 reflected = reflect(-VIEW,n);
  vec3 sky_ray = (INV_VIEW_MATRIX*vec4(reflected,0.)).xyz;
  vec3 sky_tint = mix(vec3(.035,.15,.65),vec3(.10,.30,.85),smoothstep(0.,.65,sky_ray.y));
@@ -84,7 +84,7 @@ void fragment(){
  vec3 reflection_color=mix(sky_tint,reflection.rgb,reflection.a);
  water = mix(water,reflection_color,clamp(.08+fresnel*.92+reflection.a*.12,0.,1.));
  water *= mix(.88,1.10,gust);
- water = mix(water,vec3(.025,.12,.58),.38);
+ water = mix(water,base,.30);
  float shore_mask = (1.-smoothstep(.15,4.2+wind*.35+weather_wet*.25,bank))*smoothstep(.015,.09,bank);
  float foam = 0.;
  if (shore_mask > 0.) {
@@ -105,7 +105,7 @@ void fragment(){
    water *= 1.-shore_mask*(.085*sin(shore_phase)+.035*sin(secondary_phase))*mix(.5,1.4,pulse);
    water = mix(water,vec3(.76,.87,.96),foam);
  }
- ALBEDO = mix(water,vec3(.83,.91,1.),foam);
+ ALBEDO = mix(water,vec3(.84,.96,.96),foam);
  ROUGHNESS = mix(mix(.045,.18,clamp(wind*.28+weather_wet*.35+gust*.25,0.,1.)),.48,foam);
  SPECULAR = mix(.85,.35,foam);
  METALLIC = 0.;
