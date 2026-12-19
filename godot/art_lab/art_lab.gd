@@ -292,13 +292,26 @@ func _custom_grove() -> bool:
 					var length := gen.randf_range(0.7,1.15)
 					var dz := 7.0 * length * direction
 					var end_height: float = height_at(x,z+dz)
+					var safe := true
+					for step in range(9):
+						var zz := z + dz * float(step)/8.0
+						if absf(x-center(zz)) < 7.0 or absf(height_at(x,zz)-lerpf(pos.y,end_height,float(step)/8.0)) > 0.25:
+							safe = false
+					if not safe:
+						tree.queue_free()
+						continue
 					var axis := Vector3(0,end_height-pos.y,dz).normalized()
 					var cross_axis := axis.cross(Vector3.UP).normalized()
 					tree.basis = Basis(axis, cross_axis.cross(axis).normalized(), cross_axis).scaled(Vector3.ONE*length)
+					tree.position.y -= 0.22 * length
 					_add_birch_debris(tree,debris[kind])
 					continue
 			if age > 0.72 and debris.has("Rooted") and gen.randf() < 0.55:
-				_add_birch_debris(tree,debris["Rooted"])
+				var roots := Node3D.new()
+				tree.add_child(roots)
+				roots.scale = Vector3(0.68,0.40,0.68)
+				roots.position.y = -0.10
+				_add_birch_debris(roots,debris["Rooted"])
 			for lod in range(3):
 				var model := assets[variant*3+lod].instantiate() as Node3D
 				tree.add_child(model)
@@ -358,3 +371,17 @@ func _add_birch_debris(parent: Node3D, levels: Array) -> void:
 		var model := packed.instantiate() as Node3D
 		parent.add_child(model)
 		_tree_lod(model,lod)
+		_repair_debris_bark(model)
+
+func _repair_debris_bark(node: Node) -> void:
+	if node is MeshInstance3D:
+		var inst := node as MeshInstance3D
+		if inst.mesh != null:
+			var bark := ShaderMaterial.new()
+			bark.shader = preload("res://art_lab/birch_bark.gdshader")
+			for i in range(inst.mesh.get_surface_count()):
+				var mat := inst.get_active_material(i)
+				if mat != null and ("ivory bark" in mat.resource_name.to_lower() or "dark bark" in mat.resource_name.to_lower()):
+					inst.set_surface_override_material(i,bark)
+	for child in node.get_children():
+		_repair_debris_bark(child)
