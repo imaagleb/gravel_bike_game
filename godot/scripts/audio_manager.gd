@@ -8,12 +8,7 @@ const SOUNDS := {
 	"wind": preload("res://audio/wind.ogg"),
 	"jump": preload("res://audio/jump.ogg"),
 	"land": preload("res://audio/land.ogg"),
-	"gravel": preload("res://audio/gravel.ogg"),
 	"pedal": preload("res://audio/pedal.ogg"),
-	"asphalt": preload("res://audio/synth/asphalt.res"),
-	"grass": preload("res://audio/synth/grass.res"),
-	"sand": preload("res://audio/synth/sand.res"),
-	"snow": preload("res://audio/synth/snow.res"),
 	"hub": preload("res://audio/synth/hub.res"),
 	"chain": preload("res://audio/synth/chain.res"),
 	"brake": preload("res://audio/synth/brake.res"),
@@ -21,8 +16,6 @@ const SOUNDS := {
 	"night": preload("res://audio/synth/night.res"),
 	"leaves": preload("res://audio/synth/leaves.res"),
 }
-const TYRES := ["asphalt", "gravel", "grass", "sand", "snow"]
-const TYRE_GAINS := [.29, .55, .40, .37, .34]
 const SNOW := 4
 var terrain: WorldGenerator
 var players: Dictionary[String, AudioStreamPlayer] = {}
@@ -237,8 +230,6 @@ func _update_bike(delta: float, speed: float, airborne: bool, cadence: float, br
 	var rolling := bike_volume * smoothstep(.12, 2., speed) * (.23 + .77 * smoothstep(1., 12., speed))
 	var contact := 0. if airborne else rolling
 	var pitch := lerpf(.64, 1.44, smoothstep(0., 17., speed))
-	for i in TYRES.size():
-		_fade(TYRES[i], contact * TYRE_GAINS[i] if _surface == i else 0., blend, pitch)
 	var rpm := cadence if cadence >= 0. else minf(105., speed * 12.)
 	var drive := smoothstep(1., 14., rpm)
 	var effort := bike_volume * drive * (.26 + .74 * smoothstep(4., 95., rpm))
