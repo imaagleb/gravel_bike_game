@@ -323,7 +323,6 @@ func _custom_grove() -> bool:
 				_tree_lod(model,lod)
 				_shape_birch(model, crown_class, trunk_class, shape_cache)
 				_fill_birch_crown(model, density, lod, shape_cache)
-				_cap_birch_leaves(model, shape_cache)
 	print("Art Lab custom birches: ",positions.size())
 	return true
 
@@ -433,68 +432,3 @@ func _fill_birch_crown(node: Node, density: int, lod: int, cache: Dictionary) ->
 	for child in children:
 		_fill_birch_crown(child,density,lod,cache)
 
-# Limit individual disconnected leaf meshes in world metres, not crown size.
-func _cap_birch_leaves(node: Node, cache: Dictionary) -> void:
-	if node is MeshInstance3D:
-		var inst := node as MeshInstance3D
-		var source := inst.mesh
-		if source is ArrayMesh:
-			var scale_bound: float = sqrt(inst.global_basis.x.length_squared() + inst.global_basis.y.length_squared() + inst.global_basis.z.length_squared())
-			# Conservative upper bound also covers rotated, non-uniformly scaled crowns.
-			var limit_scale := ceilf(scale_bound * 4.0) / 4.0
-			var key := "leafcap:%s:%s" % [source.get_instance_id(),limit_scale]
-			if not cache.has(key):
-				var result := ArrayMesh.new()
-				var changed := false
-				for surface in range(source.get_surface_count()):
-					var mat := inst.get_active_material(surface)
-					var hint := String(inst.name).to_lower()
-					if mat != null:
-						hint += " " + mat.resource_name.to_lower()
-					var arrays: Array = source.surface_get_arrays(surface)
-					if "leaf" in hint or "leaves" in hint or "foliage" in hint:
-						var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
-						var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX] if arrays[Mesh.ARRAY_INDEX] != null else PackedInt32Array()
-						var parent := PackedInt32Array()
-						parent.resize(verts.size())
-						var welded: Dictionary = {}
-						for i in range(verts.size()):
-							parent[i] = i
-							var p := verts[i]
-							if welded.has(p):
-								parent[i] = int(welded[p])
-							else:
-								welded[p] = i
-						var count := indices.size() if not indices.is_empty() else verts.size()
-						for i in range(0,count-2,3):
-							var first: int = indices[i] if not indices.is_empty() else i
-							for j in [1,2]:
-								var second: int = indices[i+j] if not indices.is_empty() else i+j
-								var ra := _leaf_root(parent,first)
-								var rb := _leaf_root(parent,second)
-								parent[rb] = ra
-						var bounds: Dictionary = {}
-						for i in range(verts.size()):
-							var root := _leaf_root(parent,i)
-							var p := verts[i]
-							var b: AABB = bounds.get(root,AABB(p,Vector3.ZERO))
-							bounds[root] = b.expand(p)
-						for i in range(verts.size()):
-							var b: AABB = bounds[_leaf_root(parent,i)]
-							var diameter := b.size.length()
-							if diameter > 0.00001:
-								var factor := minf(1.0,0.08 / (diameter * maxf(limit_scale,0.001)))
-								verts[i] = b.get_center() + (verts[i]-b.get_center())*factor
-						arrays[Mesh.ARRAY_VERTEX] = verts
-						changed = true
-					result.add_surface_from_arrays(source.surface_get_primitive_type(surface),arrays)
-					result.surface_set_material(surface,source.surface_get_material(surface))
-				cache[key] = result if changed else source
-			inst.mesh = cache[key] as ArrayMesh
-	for child in node.get_children():
-		_cap_birch_leaves(child,cache)
-
-func _leaf_root(parent: PackedInt32Array, index: int) -> int:
-	while parent[index] != index:
-		index = parent[index]
-	return index
