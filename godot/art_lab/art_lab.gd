@@ -289,6 +289,10 @@ func _custom_grove() -> bool:
 				kind = "Fallen"
 			elif life < 0.15:
 				kind = "Uprooted"
+			if life >= 0.15 and life < 0.23:
+				tree.scale = Vector3.ONE
+				_birch_stump(tree, gen.randf_range(0.16,0.42), gen.randf_range(0.25,0.65), life < 0.19)
+				continue
 			if debris.has(kind):
 				if kind == "Dead":
 					_add_birch_debris(tree,debris[kind])
@@ -323,6 +327,7 @@ func _custom_grove() -> bool:
 			var foliage_rng := RandomNumberGenerator.new()
 			foliage_rng.seed = 7103 + positions.size() * 7919
 			var density_roll := foliage_rng.randf()
+			var tint: Color = [Color(1.0,1.0,1.0),Color(1.16,1.20,0.83),Color(0.82,1.12,0.88),Color(0.72,0.88,0.76),Color(1.22,1.12,0.72),Color(0.92,1.23,1.02),Color(1.28,1.32,1.12)][foliage_rng.randi_range(0,6)]
 			var density: int = 0 if density_roll < 0.15 else (1 if density_roll < 0.50 else 2)
 			for lod in range(3):
 				var use_v4 := v4.size() == 3 and variant == 0
@@ -334,6 +339,7 @@ func _custom_grove() -> bool:
 					_fill_birch_crown(model, density, lod, shape_cache)
 				else:
 					_v4_cutout(model)
+				_tint_birch(model,tint,shape_cache)
 	print("Art Lab custom birches: ",positions.size())
 	return true
 
@@ -458,3 +464,69 @@ func _v4_cutout(node: Node) -> void:
 					inst.set_surface_override_material(i,cutout)
 	for child in node.get_children():
 		_v4_cutout(child)
+
+func _tint_birch(node: Node, tint: Color, cache: Dictionary) -> void:
+	if node is MeshInstance3D:
+		var inst := node as MeshInstance3D
+		if inst.mesh != null:
+			for i in range(inst.mesh.get_surface_count()):
+				var original := inst.get_active_material(i) as StandardMaterial3D
+				if original == null:
+					continue
+				var hint := (original.resource_name + " " + String(inst.name)).to_lower()
+				if not ("leaf" in hint or "leaves" in hint or "foliage" in hint):
+					continue
+				var key := "tint:%s:%s" % [original.get_instance_id(),str(tint)]
+				if not cache.has(key):
+					var mat := original.duplicate() as StandardMaterial3D
+					mat.albedo_color = original.albedo_color * tint
+					cache[key] = mat
+				inst.set_surface_override_material(i,cache[key] as Material)
+	for child in node.get_children():
+		_tint_birch(child,tint,cache)
+
+func _birch_stump(parent: Node3D, radius: float, h: float, broken: bool) -> void:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var top: Array[Vector3] = []
+	var bottom: Array[Vector3] = []
+	for i in range(20):
+		var angle := TAU*float(i)/20.0
+		var r := radius*(1.0+0.07*sin(angle*5.0))
+		var y := h + (0.13*sin(angle*7.0)+0.06*cos(angle*3.0) if broken else 0.012*sin(angle*3.0))
+		top.append(Vector3(cos(angle)*r,y,sin(angle)*r))
+		bottom.append(Vector3(cos(angle)*r*1.22,-0.10,sin(angle)*r*1.22))
+	for i in range(20):
+		var j := (i+1)%20
+		for p in [bottom[i],top[i],top[j],bottom[i],top[j],bottom[j]]:
+			st.add_vertex(p)
+	st.generate_normals()
+	var bark := ShaderMaterial.new()
+	bark.shader = preload("res://art_lab/birch_bark.gdshader")
+	var side := MeshInstance3D.new()
+	side.mesh = st.commit()
+	side.material_override = bark
+	parent.add_child(side)
+	var cap := SurfaceTool.new()
+	cap.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in range(20):
+		var j := (i+1)%20
+		for ring in range(8):
+			var a := float(ring)/8.0
+			var b := float(ring+1)/8.0
+			var mid := Vector3(0,h-(0.09 if broken else 0.0),0)
+			var col := Color("#a88b62") if ring%2 == 0 else Color("#c5ad80")
+			if broken:
+				col = col.darkened(0.18)
+			for p in [mid.lerp(top[i],a),mid.lerp(top[j],b),mid.lerp(top[i],b),mid.lerp(top[i],a),mid.lerp(top[j],a),mid.lerp(top[j],b)]:
+				cap.set_color(col)
+				cap.add_vertex(p)
+	cap.generate_normals()
+	var wood := StandardMaterial3D.new()
+	wood.vertex_color_use_as_albedo = true
+	wood.cull_mode = BaseMaterial3D.CULL_DISABLED
+	wood.roughness = 0.95
+	var end := MeshInstance3D.new()
+	end.mesh = cap.commit()
+	end.material_override = wood
+	parent.add_child(end)
