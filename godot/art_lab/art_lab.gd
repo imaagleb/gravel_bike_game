@@ -226,6 +226,7 @@ func _custom_grove() -> bool:
 			if asset == null:
 				return false
 			assets.append(asset)
+	var shape_cache: Dictionary = {}
 	var gen := RandomNumberGenerator.new()
 	gen.seed = 190105
 	var positions: Array[Vector3] = []
@@ -248,14 +249,18 @@ func _custom_grove() -> bool:
 			add_child(tree)
 			tree.position = pos
 			tree.rotation.y = gen.randf_range(0,TAU)
-			var h := gen.randf_range(0.75,1.22)
-			var w := h * gen.randf_range(0.85,1.15)
+			var age := gen.randf()
+			var h := gen.randf_range(0.48,0.75) if age < 0.25 else (gen.randf_range(1.15,1.48) if age > 0.80 else gen.randf_range(0.78,1.12))
+			var trunk_class := gen.randi_range(0,2)
+			var crown_class := gen.randi_range(0,2)
+			var w: float = h * [0.68,1.0,1.35][trunk_class]
 			tree.scale = Vector3(w,h,w)
 			var variant := gen.randi_range(0,4)
 			for lod in range(3):
 				var model := assets[variant*3+lod].instantiate() as Node3D
 				tree.add_child(model)
 				_tree_lod(model,lod)
+				_shape_birch(model, crown_class, trunk_class, shape_cache)
 	print("Art Lab custom birches: ",positions.size())
 	return true
 
@@ -268,3 +273,38 @@ func _tree_lod(node: Node, lod: int) -> void:
 			geometry.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	for child in node.get_children():
 		_tree_lod(child,lod)
+
+# Cached mesh variants: independently widen the upper crown relative to the trunk.
+func _shape_birch(node: Node, crown_class: int, trunk_class: int, cache: Dictionary) -> void:
+	if node is MeshInstance3D:
+		var inst := node as MeshInstance3D
+		var source := inst.mesh
+		if source is ArrayMesh:
+			var key := "%s:%d:%d" % [source.get_instance_id(), crown_class, trunk_class]
+			if not cache.has(key):
+				var shaped := ArrayMesh.new()
+				var crown: float = [0.72,1.0,1.38][crown_class]
+				var trunk: float = [0.68,1.0,1.35][trunk_class]
+				for surface in range(source.get_surface_count()):
+					var arrays: Array = source.surface_get_arrays(surface)
+					var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+					var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL] if arrays[Mesh.ARRAY_NORMAL] != null else PackedVector3Array()
+					for i in range(vertices.size()):
+						var p := vertices[i]
+						var blend := smoothstep(1.4,4.8,p.y)
+						var factor := lerpf(1.0,crown/trunk,blend)
+						p.x *= factor
+						p.z *= factor
+						vertices[i] = p
+						if i < normals.size():
+							var n := normals[i]
+							normals[i] = Vector3(n.x/factor,n.y,n.z/factor).normalized()
+					arrays[Mesh.ARRAY_VERTEX] = vertices
+					if not normals.is_empty():
+						arrays[Mesh.ARRAY_NORMAL] = normals
+					shaped.add_surface_from_arrays(source.surface_get_primitive_type(surface),arrays)
+					shaped.surface_set_material(surface,source.surface_get_material(surface))
+				cache[key] = shaped
+			inst.mesh = cache[key] as ArrayMesh
+	for child in node.get_children():
+		_shape_birch(child,crown_class,trunk_class,cache)
