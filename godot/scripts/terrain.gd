@@ -96,9 +96,15 @@ func _init() -> void:
 	_water_material.shader = preload("res://scripts/lake.gdshader")
 
 
+const VILLAGE_LAMP := preload("res://models/roadside/street_lamp_01.gltf")
+const ROAD_LAMP := preload("res://models/roadside/street_lamp_02.gltf")
+
 func _ready() -> void:
 	_terrain_material.shader = preload("res://scripts/meadow.gdshader")
 	_terrain_material.set_shader_parameter("road_edge",LANE_EDGE)
+	_terrain_material.set_shader_parameter("paving_rough", preload("res://models/roadside/textures/asphalt_02_rough_1k.jpg"))
+	_terrain_material.set_shader_parameter("paving_normal", preload("res://models/roadside/textures/asphalt_02_nor_gl_1k.jpg"))
+	_terrain_material.set_shader_parameter("paving_color", preload("res://models/roadside/textures/asphalt_02_diff_1k.jpg"))
 	var woodland := Woodland.new()
 	_load_bank_rocks()
 	for kind in BIG_TREES + BUSHES + ["birch","flowers","wheat","crop","cactus","reeds","sedge","rushes","lily","aquatic","bankstone"]:
@@ -1649,32 +1655,50 @@ func _make_street_lamp(parent: Node3D, p: Vector2, y: float, toward: Vector2, vi
 	var root := Node3D.new()
 	root.position = Vector3(p.x,y,p.y)
 	parent.add_child(root)
-	var h := 3.8 if village else 6.5
-	var arm := Vector3(toward.x,0,toward.y) * (0.65 if village else 1.4)
-	_block(root,Vector3(0,h*.5,0),Vector3(.12,h,.12),"49515b")
-	_block(root,Vector3(0,.15,0),Vector3(.25,.3,.25),"343b42")
-	var bracket := MeshInstance3D.new()
-	var bar := BoxMesh.new()
-	bar.size = Vector3(.10,.10,arm.length())
-	bar.material = _prop_material(Color("#49515b"))
-	bracket.mesh = bar
-	bracket.position = Vector3.UP*h + arm*.5
-	bracket.rotation.y = atan2(arm.x,arm.z)
-	root.add_child(bracket)
-	var bulb := MeshInstance3D.new()
-	var shape := BoxMesh.new()
-	shape.size = Vector3(.30,.14,.42)
-	bulb.mesh = shape
-	bulb.position = Vector3.UP*h + arm
+	root.rotation.y = atan2(toward.x,toward.y)
+	var fixture := (VILLAGE_LAMP if village else ROAD_LAMP).instantiate() as Node3D
+	root.add_child(fixture)
+	# The bracket faces local +Z. Offset its back plate to the pole surface.
+	var source := Vector3(0,3.265,0)
+	if not village:
+		var pole := MeshInstance3D.new()
+		var shaft := CylinderMesh.new()
+		shaft.top_radius = .085
+		shaft.bottom_radius = .145
+		shaft.height = 5.95
+		shaft.radial_segments = 20
+		shaft.rings = 1
+		var steel := _prop_material(Color("#39434b"))
+		steel.metallic = .65
+		steel.roughness = .42
+		shaft.material = steel
+		pole.mesh = shaft
+		pole.position.y = 2.88
+		root.add_child(pole)
+		fixture.position = Vector3(0,5.55,.077)
+		fixture.scale = Vector3.ONE*1.35
+		source = fixture.transform * Vector3(0,.674,.614)
 	var material := StandardMaterial3D.new()
-	material.albedo_color = Color("#d6d3c7")
+	material.albedo_color = Color("#e6dfcc")
 	material.emission_enabled = true
 	material.emission = Color("#ffd39a") if village else Color("#e5efff")
 	material.emission_energy_multiplier = 0.
-	bulb.material_override = material
-	root.add_child(bulb)
+	var glass := StandardMaterial3D.new()
+	glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	glass.albedo_color = Color(.78,.89,.97,.19)
+	glass.roughness = .16
+	var parts := fixture.find_children("*","MeshInstance3D",true,false)
+	if fixture is MeshInstance3D:
+		parts.append(fixture)
+	for part in parts:
+		for i in part.mesh.get_surface_count():
+			var name_tag: String = part.mesh.surface_get_material(i).resource_name
+			if name_tag.ends_with("_glass"):
+				part.set_surface_override_material(i,glass)
+			elif name_tag.ends_with("_bulb"):
+				part.set_surface_override_material(i,material)
 	var light := OmniLight3D.new()
-	light.position = bulb.position - Vector3.UP*.16
+	light.position = source - Vector3.UP*.16
 	light.light_color = material.emission
 	light.omni_range = 12. if village else 19.
 	light.light_energy = 0.

@@ -8,6 +8,9 @@ uniform vec3 lime : source_color = vec3(.73, .81, .34);
 uniform vec3 gravel : source_color = vec3(.58, .54, .47);
 uniform vec3 shore : source_color = vec3(.93, .79, .56);
 uniform float road_edge;
+uniform sampler2D paving_color : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D paving_normal : hint_normal, repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D paving_rough : repeat_enable, filter_linear_mipmap_anisotropic;
 varying vec3 world;
 varying float sand;
 varying float alpine;
@@ -133,15 +136,32 @@ void fragment() {
 	float road = min(vertical,horizontal);
 	float lateral = vertical < horizontal ? axes.x : axes.y;
 	float aa = clamp(fwidth(lateral), .025, .24);
+	float paved = 0.;
+	float pavement_rough = 1.;
+	vec3 grain = vec3(0.);
+	vec2 uv = world.xz / 3.2;
+	vec2 dx = dFdx(uv);
+	vec2 dy = dFdy(uv);
 	if (road < road_edge + .65) {
+		vec3 aggregate = textureGrad(paving_color,uv,dx,dy).rgb;
+		vec2 relief = textureGrad(paving_normal,uv,dx,dy).xy * 2. - 1.;
+		grain = mat3(VIEW_MATRIX) * vec3(relief.x,0.,-relief.y);
+		float rough = textureGrad(paving_rough,uv,dx,dy).r;
+		float wear = 1.-smoothstep(.08,.38,abs(abs(lateral-road_edge*.5)-.72));
+		float fringe = road - road_edge + .19*(bank_patch-.5) + .08*(rough-.5);
+		paved = 1.-smoothstep(-.06,.08,fringe);
+		float dust = smoothstep(road_edge-.38,road_edge+.36,fringe+road_edge);
 		float dash = step(3., mod(vertical < horizontal ? world.z : world.x, 8.));
 		float stripe = min(abs(lateral - road_edge + .32), lateral + 1. - dash);
 		float paint = (1. - smoothstep(.075-aa,.075+aa,stripe)) * smoothstep(4.,7.,max(vertical,horizontal));
-		vec3 asphalt = vec3(.205,.225,.245) * (.93 + .12 * UV.y + .09 * (seed-.5) * fade);
-		asphalt = mix(asphalt,vec3(.91,.89,.76),paint);
-		ALBEDO = mix(asphalt,ALBEDO,smoothstep(road_edge-.07,road_edge+.07,road));
+		paint *= clamp(.82 + .25*(rough-.5) + .13*(bank_patch-.5),.5,.98);
+		vec3 asphalt = aggregate * vec3(1.12,1.16,1.21) * (.93 + .16*patch - .13*wear);
+		asphalt = mix(asphalt,vec3(.75,.74,.66),paint);
+		asphalt = mix(asphalt,trail,.42*dust);
+		ALBEDO = mix(ALBEDO,asphalt,paved);
+		pavement_rough = clamp(.28+.62*rough-.1*wear+.08*dust,.34,.96);
 	}
-	float road_mask = 1.-smoothstep(.10,.15,edge);
+	float road_mask = max(paved,1.-smoothstep(.10,.15,edge));
 	float bump = ground_height(world.xz,road_mask);
 	vec3 dpdx = dFdx(VERTEX);
 	vec3 dpdy = dFdy(VERTEX);
@@ -149,7 +169,8 @@ void fragment() {
 	vec3 r2 = cross(NORMAL,dpdx);
 	float det = dot(dpdx,r1);
 	vec3 grad = sign(det)*(dFdx(bump)*r1+dFdy(bump)*r2);
-	NORMAL = normalize(NORMAL*max(abs(det),.000001)-grad*.018*pilot*fade);
+	NORMAL = normalize(NORMAL*max(abs(det),.000001)-grad*.018*pilot*fade*(1.-paved));
+	NORMAL = normalize(NORMAL + grain*.52*paved);
 	float bank_distance = min(UV2.x,UV2.y);
 	float wet_bank = 0.;
 	if (bank_distance < 4.5) {
@@ -169,7 +190,7 @@ void fragment() {
 	float wetness = weather_wet * mix(.55,1.,road_mask);
 	ALBEDO *= mix(vec3(1.),vec3(.62,.67,.70),wetness);
 	float damp_patch = smoothstep(.48,.75,patch)*wetness*road_mask;
-	ROUGHNESS = mix(mix(1.,.28,wet_bank),.42,wetness);
+	ROUGHNESS = mix(mix(mix(1.,.28,wet_bank),pavement_rough,paved),mix(.42,.27,paved),wetness);
 	ROUGHNESS = mix(ROUGHNESS,.22,damp_patch);
-	SPECULAR = max(.35*wetness,.48*wet_bank);
+	SPECULAR = max(.23*paved,max(.35*wetness,.48*wet_bank));
 }
