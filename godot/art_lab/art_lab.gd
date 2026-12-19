@@ -327,7 +327,7 @@ func _custom_grove() -> bool:
 			var foliage_rng := RandomNumberGenerator.new()
 			foliage_rng.seed = 7103 + positions.size() * 7919
 			var density_roll := foliage_rng.randf()
-			var tint: Color = [Color(1.0,1.0,1.0),Color(1.16,1.20,0.83),Color(0.82,1.12,0.88),Color(0.72,0.88,0.76),Color(1.22,1.12,0.72),Color(0.92,1.23,1.02),Color(1.28,1.32,1.12)][foliage_rng.randi_range(0,6)]
+			var tint: Color = [Color(1.0,1.0,1.0),Color(1.16,1.20,0.83),Color(0.82,1.12,0.88),Color(0.94,1.04,0.86),Color(1.22,1.12,0.72),Color(0.92,1.23,1.02),Color(1.28,1.32,1.12)][foliage_rng.randi_range(0,6)]
 			var density: int = 0 if density_roll < 0.15 else (1 if density_roll < 0.50 else 2)
 			for lod in range(3):
 				var use_v4 := v4.size() == 3 and variant == 0
@@ -480,6 +480,13 @@ func _tint_birch(node: Node, tint: Color, cache: Dictionary) -> void:
 				if not cache.has(key):
 					var mat := original.duplicate() as StandardMaterial3D
 					mat.albedo_color = original.albedo_color * tint
+					if "v4" in hint:
+						mat.albedo_color = Color(1.0,1.0,0.92) * tint
+						mat.emission_enabled = true
+						mat.emission = Color(0.19,0.32,0.065)
+						mat.emission_energy_multiplier = 0.32
+						mat.backlight_enabled = true
+						mat.backlight = Color(0.22,0.36,0.10)
 					cache[key] = mat
 				inst.set_surface_override_material(i,cache[key] as Material)
 	for child in node.get_children():
@@ -498,7 +505,7 @@ func _birch_stump(parent: Node3D, radius: float, h: float, broken: bool) -> void
 		bottom.append(Vector3(cos(angle)*r*1.22,-0.10,sin(angle)*r*1.22))
 	for i in range(20):
 		var j := (i+1)%20
-		for p in [bottom[i],top[i],top[j],bottom[i],top[j],bottom[j]]:
+		for p in [bottom[i],top[j],top[i],bottom[i],bottom[j],top[j]]:
 			st.add_vertex(p)
 	st.generate_normals()
 	var bark := ShaderMaterial.new()
@@ -522,10 +529,10 @@ func _birch_stump(parent: Node3D, radius: float, h: float, broken: bool) -> void
 				cap.set_color(col)
 				cap.add_vertex(p)
 	cap.generate_normals()
-	var wood := StandardMaterial3D.new()
-	wood.vertex_color_use_as_albedo = true
-	wood.cull_mode = BaseMaterial3D.CULL_DISABLED
-	wood.roughness = 0.95
+	var wood := ShaderMaterial.new()
+	wood.shader = preload("res://art_lab/stump_wood.gdshader")
+	wood.set_shader_parameter("radius",radius)
+	wood.set_shader_parameter("broken",broken)
 	var end := MeshInstance3D.new()
 	end.mesh = cap.commit()
 	end.material_override = wood
