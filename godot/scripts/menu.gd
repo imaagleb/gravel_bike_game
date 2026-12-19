@@ -84,6 +84,7 @@ func _ready() -> void:
 	_routes = _button(ui, "Маршруты · 16", Rect2(64, 314, 410, 48), _start_ride.bind(true))
 	_button(ui, "Alpine Coast", Rect2(64, 382, 410, 60), _start_alpine)
 	_button(ui, "Frostland", Rect2(64, 462, 410, 60), _start_frostland)
+	_button(ui, "Art Lab 001", Rect2(64, 542, 410, 60), _open_map.bind("res://art_lab/art_lab.tscn"))
 	_play.name = "Play"
 	_exit = _button(ui, "Выйти из игры", Rect2(0, 0, 200, 46), _quit_game)
 	_exit.name = "Exit"
