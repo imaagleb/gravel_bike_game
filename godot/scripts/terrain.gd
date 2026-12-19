@@ -1055,20 +1055,19 @@ func _push_xform(dict: Dictionary, key: String, xform: Transform3D) -> void:
 
 # Keep the obstacle RNG sequence intact. Only the visual species changes.
 func _forest_species(p: Vector2, alpine: float, fallback: String) -> String:
-	var patch := _color_noise.get_noise_2d(p.x*.19, p.y*.19)
-	var roll := float(posmod(hash(p), 10000)) / 10000.
-	var spruce := smoothstep(.16, .86, alpine + .13*patch)
-	var pine := 1. - smoothstep(85., 255., inland(p) + patch*48.)
-	var grove := maxf(1. - smoothstep(25., 105., water_distance(p)), smoothstep(.10,.52,patch))
-	if roll < spruce*.96:
-		return "spruce"
-	roll = (roll - spruce*.96) / (1. - spruce*.96)
-	if roll < pine*.92:
-		return "fir" # Tall open-trunk pine set.
-	roll = (roll - pine*.92) / (1. - pine*.92)
-	if roll < grove*.90:
+	var patch := _color_noise.get_noise_2d(p.x*.12+91.,p.y*.12-42.)
+	var roll := _grass_sample(p)
+	var spruce := smoothstep(.16,.86,alpine+.13*patch)
+	var pine := 1.-smoothstep(85.,255.,inland(p)+patch*48.)
+	var grove := smoothstep(.22,.48,patch)*(1.-smoothstep(35.,160.,water_distance(p)))* (1.-alpine)
+	if roll < grove*.65:
 		return "birch"
-	return fallback
+	if roll < grove*.65+spruce*.24:
+		return "spruce"
+	if roll > 1.-pine*.28:
+		return "fir"
+	return fallback if fallback != "birch" else "oak"
+
 
 func _scatter(chunk: Node3D, origin: Vector2, coord: Vector2i, ramp: Ramp, grid: GroundGrid) -> void:
 	var rng := RandomNumberGenerator.new()
@@ -1100,7 +1099,9 @@ func _scatter(chunk: Node3D, origin: Vector2, coord: Vector2i, ramp: Ramp, grid:
 			var world := origin + local
 			if field_weight(world) > .3 or inland(world) < 42. or world.length_squared() < 100.0 or _clear_for_jump(world, ramp) or _reserved(world.x, world.y, 2.0):
 				continue
-			if rng.randf() < 0.15:
+			var forest_patch := _color_noise.get_noise_2d(world.x*.065+314.,world.y*.065-127.)
+			var density := lerpf(.12,.95,smoothstep(-.28,.30,forest_patch))
+			if rng.randf() > density:
 				continue
 			var trail := _trail_distance(world.x, world.y)
 			var pos := Vector3(local.x, grid.scatter_height(world, origin, self), local.y)
@@ -1132,7 +1133,9 @@ func _scatter(chunk: Node3D, origin: Vector2, coord: Vector2i, ramp: Ramp, grid:
 				_push_xform(bushes, bush, Transform3D(yaw.scaled(Vector3.ONE * rng.randf_range(0.6, 1.1)), pos))
 			else:
 				var tree: String = BIG_TREES[rng.randi_range(0, BIG_TREES.size() - 1)]
-				var tree_scale := rng.randf_range(0.7, 1.3)
+				var tree_scale := rng.randf_range(.65,1.35)
+				if _grass_sample(world) < .16:
+					tree_scale *= .65
 				_push_xform(trees, _forest_species(world,alpine,tree), Transform3D(yaw.scaled(Vector3.ONE * tree_scale), pos))
 				_add_tree_collider(chunk, pos, tree_scale)
 
@@ -1248,15 +1251,15 @@ func _scatter(chunk: Node3D, origin: Vector2, coord: Vector2i, ramp: Ramp, grid:
 			if _grass_sample(world) >= habitat.x:
 				continue
 			var pos := Vector3(local.x,grid.scatter_height(world, origin, self)+.015,local.y)
-			var size := detail_rng.randf_range(.85,1.25)
+			var size := detail_rng.randf_range(.95,1.45)
 			var yaw := Basis(Vector3.UP,detail_rng.randf_range(0.,TAU))
-			grass.append(Transform3D(yaw.scaled_local(Vector3(size,size*habitat.y,size)),pos))
+			grass.append(Transform3D(yaw.scaled_local(Vector3(size*1.35,size*habitat.y*.65,size*1.35)),pos))
 			if i % 97 != 0 and i % 11 != 0:
 				continue
 			var patch := _color_noise.get_noise_2d(world.x*2.5,world.y*2.5)
 			if i % 97 == 0 and patch > .15:
 				flowers.append(Transform3D(yaw,pos))
-			if i % 11 == 0 and patch > .12:
+			if i % 11 == 0 and patch > -.05:
 				undergrowth.append(Transform3D(yaw.scaled(Vector3.ONE*detail_rng.randf_range(.7,1.3)),pos))
 		flowers = flowers.filter(func(t: Transform3D): return _color_noise.get_noise_2d(origin.x+t.origin.x,origin.y+t.origin.z) > .05)
 	_add_pilot_plants(chunk, "flowers", flowers, pilot, false)
@@ -1833,7 +1836,7 @@ func _grass_habitat(p: Vector2, trail := -1.) -> Vector2:
 	var height := smoothstep(-.15,.38,habitat)
 	var edge := smoothstep(.135,.23,trail if trail >= 0. else _trail_distance(p.x,p.y))
 	var sand := sand_weight(p)
-	var grove := maxf(1. - smoothstep(25.,105.,water_distance(p)), smoothstep(.10,.52,_color_noise.get_noise_2d(p.x*.19,p.y*.19)))
+	var grove := smoothstep(.22,.48,_color_noise.get_noise_2d(p.x*.12+91.,p.y*.12-42.))*(1.-smoothstep(35.,160.,water_distance(p)))
 	height = lerpf(height,.95,grove*(1.-mountain_weight(p))*smoothstep(85.,255.,inland(p)))
 	return Vector2(lerpf(.035,1.,cover)*lerpf(.42,1.,edge)*(1.-sand*.8),lerpf(.30,2.1,height)*lerpf(.55,1.,edge))
 

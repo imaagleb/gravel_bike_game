@@ -28,7 +28,15 @@ func prepare() -> void:
 		for i in range(1,6):
 			_load_variant(grove, "%s_%d" % [prefix,i], (7.5 if kind == "birch" else 9.) + .65*i, "res://models/trees/Grove/")
 		if not grove.is_empty():
-			meshes[kind] = grove
+			if kind == "birch":
+				for mesh: Mesh in grove:
+					for surface in mesh.get_surface_count():
+						var mat := mesh.surface_get_material(surface) as ShaderMaterial
+						if mat != null and mat.shader == WIND:
+							mat.set_shader_parameter("summer_leaves",true)
+				meshes[kind] = grove
+			else:
+				meshes[kind].append_array(grove.slice(0,2))
 	var shrubs: Array = []
 	_load_variant(shrubs,"Bush_Common",1.25)
 	_load_variant(shrubs,"Bush_Common_Flowers",1.25)

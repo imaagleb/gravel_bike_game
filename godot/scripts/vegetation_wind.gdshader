@@ -11,6 +11,7 @@ global uniform vec3 weather_wind;
 uniform float bend = 0.08;
 uniform float cutoff = 0.5;
 uniform bool cutout = false;
+uniform bool summer_leaves = false;
 uniform float roughness_value = 1.0;
 void vertex() {
 	vec3 origin = (MODEL_MATRIX * vec4(plant_base, 1.)).xyz;
@@ -27,6 +28,10 @@ void fragment() {
 	vec4 c = texture(albedo_tex, UV) * tint;
 	if (vertex_color) { c *= COLOR; }
 	if (cutout && c.a < cutoff) { discard; }
+	if (summer_leaves) {
+		float yellow = smoothstep(.035,.18,min(c.r,c.g)-c.b)*smoothstep(.0,.08,c.r-c.b);
+		c.rgb = mix(c.rgb,vec3(c.r*.43,c.g*.91,c.b*.75),yellow);
+	}
 	ALBEDO = c.rgb;
 	BACKLIGHT = ALBEDO * .18;
 	ROUGHNESS = roughness_value;
