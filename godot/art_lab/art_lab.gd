@@ -226,6 +226,17 @@ func _custom_grove() -> bool:
 			if asset == null:
 				return false
 			assets.append(asset)
+	var debris: Dictionary = {}
+	for kind: String in ["Dead","Fallen","Uprooted","Rooted"]:
+		var levels: Array[PackedScene] = []
+		for lod in range(3):
+			var file := "res://models/trees/Graveloop/GL_Birch_%s_LOD%d.glb" % [kind,lod]
+			if ResourceLoader.exists(file):
+				var packed := load(file) as PackedScene
+				if packed != null:
+					levels.append(packed)
+		if levels.size() == 3:
+			debris[kind] = levels
 	var shape_cache: Dictionary = {}
 	var gen := RandomNumberGenerator.new()
 	gen.seed = 190105
@@ -263,6 +274,31 @@ func _custom_grove() -> bool:
 			var w: float = pow(h, 1.12) * [0.68,1.0,1.35][trunk_class]
 			tree.scale = Vector3(w,h,w)
 			var variant := gen.randi_range(0,4)
+			var life := gen.randf()
+			var kind := ""
+			if life < 0.07:
+				kind = "Dead"
+			elif life < 0.12:
+				kind = "Fallen"
+			elif life < 0.15:
+				kind = "Uprooted"
+			if debris.has(kind):
+				if kind == "Dead":
+					_add_birch_debris(tree,debris[kind])
+					continue
+				elif absf(x-center(z)) > 15.0:
+					# Keep logs roughly parallel to the road and fit the terrain slope.
+					var direction := 1.0 if z < 235.0 else -1.0
+					var length := gen.randf_range(0.7,1.15)
+					var dz := 7.0 * length * direction
+					var end_height: float = height_at(x,z+dz)
+					var axis := Vector3(0,end_height-pos.y,dz).normalized()
+					var cross_axis := axis.cross(Vector3.UP).normalized()
+					tree.basis = Basis(axis, cross_axis.cross(axis).normalized(), cross_axis).scaled(Vector3.ONE*length)
+					_add_birch_debris(tree,debris[kind])
+					continue
+			if age > 0.72 and debris.has("Rooted") and gen.randf() < 0.55:
+				_add_birch_debris(tree,debris["Rooted"])
 			for lod in range(3):
 				var model := assets[variant*3+lod].instantiate() as Node3D
 				tree.add_child(model)
@@ -315,3 +351,10 @@ func _shape_birch(node: Node, crown_class: int, trunk_class: int, cache: Diction
 			inst.mesh = cache[key] as ArrayMesh
 	for child in node.get_children():
 		_shape_birch(child,crown_class,trunk_class,cache)
+
+func _add_birch_debris(parent: Node3D, levels: Array) -> void:
+	for lod in range(3):
+		var packed := levels[lod] as PackedScene
+		var model := packed.instantiate() as Node3D
+		parent.add_child(model)
+		_tree_lod(model,lod)
