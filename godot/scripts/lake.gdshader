@@ -17,8 +17,9 @@ float noise2(vec2 p){
 // Bounded view-space reflection march; sky fallback for off-screen rays.
 vec4 trace_reflection(vec3 start, vec3 ray, mat4 projection, mat4 inverse_projection) {
  if (ray.z > -.02) return vec4(0.);
- for (int i=0;i<24;i++){
-  float k=float(i)+1.;
+ if (length(start) > 95.) return vec4(0.);
+ for (int i=0;i<12;i++){
+  float k=(float(i)+1.)*1.65;
   vec3 point=start+ray*(.12*k+.055*k*k);
   vec4 clip=projection*vec4(point,1.);
   if(clip.w<=0.) break;
@@ -29,7 +30,7 @@ vec4 trace_reflection(vec3 start, vec3 ray, mat4 projection, mat4 inverse_projec
   float gap=hit.z/hit.w-point.z;
   if(gap>=0. && gap<.22+.08*k){
    float edge=min(min(uv.x,1.-uv.x),min(uv.y,1.-uv.y));
-   return vec4(textureLod(scene_color,uv,clamp(weather_wind.y*.65+weather_wet*.7,0.,2.)).rgb,smoothstep(0.,.08,edge)*(1.-smoothstep(20.,24.,k)));
+   return vec4(textureLod(scene_color,uv,clamp(weather_wind.y*.65+weather_wet*.7,0.,2.)).rgb,smoothstep(0.,.08,edge)*(1.-smoothstep(16.,20.,k)));
   }
  }
  return vec4(0.);

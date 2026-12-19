@@ -292,7 +292,7 @@ func _retire_chunk(coord: Vector2i) -> void:
 
 
 func _update_tree_shadows(chunk: Node3D) -> void:
-	var distance := float([55,85,120][Graphics.foliage])
+	var distance := float([35,55,90][Graphics.foliage])
 	var center := chunk.position + Vector3(32.,0.,32.)
 	var offset := Vector2(center.x - _shadow_reference.x, center.z - _shadow_reference.z)
 	var cast := offset.length_squared() <= (distance + 16.) * (distance + 16.)
@@ -1229,7 +1229,7 @@ func _scatter(chunk: Node3D, origin: Vector2, coord: Vector2i, ramp: Ramp, grid:
 		# Separate visual RNG: never change existing obstacle or tree placement.
 		var detail_rng := RandomNumberGenerator.new()
 		detail_rng.seed = hash(coord) + 17421
-		var spacing := float([1.10,.80,.60][Graphics.foliage])
+		var spacing := float([1.45,1.05,.72][Graphics.foliage])
 		var side := ceili(64./spacing)
 		for i in range(side*side):
 			if i % 16 == 0 and _budget_used():
@@ -1316,9 +1316,9 @@ func _scatter(chunk: Node3D, origin: Vector2, coord: Vector2i, ramp: Ramp, grid:
 			for pose in bankstones:
 				if posmod(hash(pose.origin + chunk.position),_bank_rocks.size()) == k:
 					group.append(pose)
-			_add_instances(chunk,_bank_rocks[k],group,true,120.)
+			_add_instances(chunk,_bank_rocks[k],group,false,90.)
 	else:
-		_add_instances(chunk,_plants["bankstone"],bankstones,true,120.)
+		_add_instances(chunk,_plants["bankstone"],bankstones,false,90.)
 	_add_instances(chunk, _pilot_rock, rocks)
 	_add_instances(chunk, _sandstone, sandstone)
 	_add_instances(chunk, _plants["cactus"], cacti)
@@ -1673,6 +1673,8 @@ func _make_street_lamp(parent: Node3D, p: Vector2, y: float, toward: Vector2, vi
 		steel.roughness = .42
 		shaft.material = steel
 		pole.mesh = shaft
+		pole.visibility_range_end = 160.
+		pole.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		pole.position.y = 2.88
 		root.add_child(pole)
 		fixture.position = Vector3(0,5.55,.077)
@@ -1691,6 +1693,8 @@ func _make_street_lamp(parent: Node3D, p: Vector2, y: float, toward: Vector2, vi
 	if fixture is MeshInstance3D:
 		parts.append(fixture)
 	for part in parts:
+		part.visibility_range_end = 115. if village else 160.
+		part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		for i in part.mesh.get_surface_count():
 			var name_tag: String = part.mesh.surface_get_material(i).resource_name
 			if name_tag.ends_with("_glass"):
@@ -1752,7 +1756,7 @@ func _add_pilot_plants(chunk: Node3D, species: String, poses: Array, pilot: bool
 	var small := species in ["grass","flowers","undergrowth"]
 	if small:
 		# Spatial batches avoid drawing an entire 64m chunk for a few nearby plants.
-		var distance := float([40,65,90][Graphics.foliage])
+		var distance := float([32,48,75][Graphics.foliage])
 		for i in variants.size():
 			var cells: Dictionary = {}
 			for pose in groups[i]:
@@ -1900,7 +1904,7 @@ func _add_meadow_carpet(chunk: Node3D, poses: Array) -> void:
 	for cell in cells:
 		if _budget_used():
 			await _resume_build
-		_add_instances(chunk,_meadow_carpet,cells[cell],false,float([32,48,64][Graphics.foliage]))
+		_add_instances(chunk,_meadow_carpet,cells[cell],false,float([26,40,58][Graphics.foliage]))
 
 var _bank_rocks: Array[Mesh] = []
 

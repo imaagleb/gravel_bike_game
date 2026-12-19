@@ -7,7 +7,7 @@ var shadows := 1
 var draw_distance := 1
 
 func horizon_radius() -> int:
-	return [4, 6, 8][draw_distance]
+	return [3, 5, 8][draw_distance]
 
 var foliage := 1
 var vsync := true
@@ -58,7 +58,7 @@ func configure_detail(visual: GeometryInstance3D) -> void:
 
 func configure_environment(env: Environment) -> void:
 	env.ssr_enabled = shadows == 2
-	env.ssr_max_steps = 48
+	env.ssr_max_steps = 32
 	env.ssao_enabled = shadows > 0
 	env.ssao_radius = .65
 	env.ssao_intensity = 1.15
@@ -70,7 +70,7 @@ func configure_environment(env: Environment) -> void:
 func configure_sun(light: DirectionalLight3D) -> void:
 	light.shadow_enabled = shadows > 0
 	light.light_volumetric_fog_energy = .8 if shadows == 2 else 0.
-	light.directional_shadow_max_distance = 65. if shadows == 1 else 140.
+	light.directional_shadow_max_distance = 48. if shadows == 1 else 110.
 
 func save() -> void:
 	var cfg := ConfigFile.new()
