@@ -312,11 +312,17 @@ func _custom_grove() -> bool:
 				roots.scale = Vector3(0.68,0.40,0.68)
 				roots.position.y = -0.10
 				_add_birch_debris(roots,debris["Rooted"])
+			# Separate RNG: foliage variation must not change the existing grove layout.
+			var foliage_rng := RandomNumberGenerator.new()
+			foliage_rng.seed = 7103 + positions.size() * 7919
+			var density_roll := foliage_rng.randf()
+			var density: int = 0 if density_roll < 0.15 else (1 if density_roll < 0.50 else 2)
 			for lod in range(3):
 				var model := assets[variant*3+lod].instantiate() as Node3D
 				tree.add_child(model)
 				_tree_lod(model,lod)
 				_shape_birch(model, crown_class, trunk_class, shape_cache)
+				_fill_birch_crown(model, density, lod, shape_cache)
 	print("Art Lab custom birches: ",positions.size())
 	return true
 
@@ -385,3 +391,43 @@ func _repair_debris_bark(node: Node) -> void:
 					inst.set_surface_override_material(i,bark)
 	for child in node.get_children():
 		_repair_debris_bark(child)
+
+# Add coherent foliage layers, sharing cached geometry between trees.
+# Only leaf surfaces are copied; trunks, roots and deadwood remain unchanged.
+func _fill_birch_crown(node: Node, density: int, lod: int, cache: Dictionary) -> void:
+	if density == 0:
+		return
+	var children := node.get_children()
+	if node is MeshInstance3D:
+		var inst := node as MeshInstance3D
+		var source := inst.mesh
+		if source != null:
+			var key := "foliage:%s" % source.get_instance_id()
+			if not cache.has(key):
+				var foliage := ArrayMesh.new()
+				for surface in range(source.get_surface_count()):
+					var mat := inst.get_active_material(surface)
+					var hint := String(inst.name).to_lower()
+					if mat != null:
+						hint += " " + mat.resource_name.to_lower()
+					if not ("foliage" in hint or "leaf" in hint or "leaves" in hint):
+						continue
+					var arrays: Array = source.surface_get_arrays(surface)
+					foliage.add_surface_from_arrays(source.surface_get_primitive_type(surface), arrays)
+					foliage.surface_set_material(foliage.get_surface_count()-1,mat)
+				cache[key] = foliage
+			var leaf_mesh := cache[key] as ArrayMesh
+			if leaf_mesh.get_surface_count() > 0:
+				var copies: int = density if lod < 2 else 1
+				for i in range(copies):
+					var layer := MeshInstance3D.new()
+					layer.mesh = leaf_mesh
+					layer.rotation.y = 0.13 if i == 0 else -0.19
+					layer.scale = Vector3(0.94,0.98,0.94) if i == 0 else Vector3(1.04,0.96,1.04)
+					layer.position = Vector3(0.06,-0.08,0.04) if i == 0 else Vector3(-0.08,0.13,-0.05)
+					layer.visibility_range_begin = inst.visibility_range_begin
+					layer.visibility_range_end = inst.visibility_range_end
+					layer.cast_shadow = inst.cast_shadow if i == 0 else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+					inst.add_child(layer)
+	for child in children:
+		_fill_birch_crown(child,density,lod,cache)
