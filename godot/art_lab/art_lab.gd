@@ -56,6 +56,7 @@ func _ready() -> void:
 	var water := material(Color("#145d98"))
 	water.roughness = 0.12
 	mesh_at(river,Vector3(85,0,125),water)
+	build_vegetation()
 	var layer := CanvasLayer.new()
 	add_child(layer)
 	hud = Label.new()
@@ -105,3 +106,45 @@ func _physics_process(delta: float) -> void:
 		camera.position = camera.position.lerp(bike.position-fwd*5.2+Vector3.UP*2.7,1.-exp(-8.*delta))
 		camera.look_at(bike.position+fwd*7.+Vector3.UP*1.2)
 	hud.text = "ART LAB 001 / PROTOTYPE\n%02d KM/H  |  C CAMERA  R RESET  ESC MENU" % roundi(bike.speed*3.6)
+
+func build_vegetation() -> void:
+	var blade := QuadMesh.new()
+	blade.size = Vector2(0.13,0.42)
+	var grass_mat := material(Color("#95c953"))
+	grass_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	mm.mesh = blade
+	mm.instance_count = 18000
+	for i in range(mm.instance_count):
+		var z := rng.randf_range(1,249)
+		var x := center(z) + rng.randf_range(3.0,17.0) * (-1.0 if i%2 == 0 else 1.0)
+		var scale_factor := rng.randf_range(0.55,1.35)
+		mm.set_instance_transform(i,Transform3D(Basis(Vector3.UP,rng.randf_range(0,TAU)).scaled(Vector3.ONE*scale_factor),Vector3(x,height_at(x,z)+0.21*scale_factor,z)))
+		mm.set_instance_color(i,Color.WHITE.lerp(Color("#779b50"),rng.randf()))
+	var patch := MultiMeshInstance3D.new()
+	patch.multimesh = mm
+	patch.material_override = grass_mat
+	patch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(patch)
+	var bark := material(Color("#dedbd0"))
+	var foliage := material(Color("#75a847"))
+	for i in range(55):
+		var z := clampf(65.0+rng.randfn(0,19) if i<30 else 185.0+rng.randfn(0,18),8,242)
+		var x := center(z)-rng.randf_range(18,45)
+		var y := height_at(x,z)
+		var h := rng.randf_range(4.5,8.5)
+		var trunk := CylinderMesh.new()
+		trunk.height = h
+		trunk.top_radius = 0.06
+		trunk.bottom_radius = 0.15
+		mesh_at(trunk,Vector3(x,y+h*0.5,z),bark)
+		for j in range(5):
+			var crown := SphereMesh.new()
+			crown.radius = rng.randf_range(0.9,1.6)
+			crown.height = crown.radius*2.6
+			crown.radial_segments = 12
+			crown.rings = 8
+			var offset := Vector3(rng.randf_range(-1,1),h*0.65+j*0.42,rng.randf_range(-1,1))
+			mesh_at(crown,Vector3(x,y,z)+offset,foliage)
