@@ -4,6 +4,11 @@ const FILE := "user://graphics.cfg"
 var scale_3d := .75
 var upscale := 1
 var shadows := 1
+var draw_distance := 1
+
+func horizon_radius() -> int:
+	return [4, 6, 8][draw_distance]
+
 var foliage := 1
 var vsync := true
 var fps_limit := 60
@@ -16,6 +21,7 @@ func _ready() -> void:
 		scale_3d = clampf(float(cfg.get_value("graphics","scale",.75)),.5,1.)
 		upscale = clampi(int(cfg.get_value("graphics","upscale",1)),0,1)
 		shadows = clampi(int(cfg.get_value("graphics","shadows",1)),0,2)
+		draw_distance = clampi(int(cfg.get_value("graphics","draw_distance",1)),0,2)
 		foliage = clampi(int(cfg.get_value("graphics","foliage",1)),0,2)
 		vsync = bool(cfg.get_value("graphics","vsync",true))
 		fps_limit = clampi(int(cfg.get_value("graphics","fps_limit",60)),0,240)
@@ -39,10 +45,16 @@ func apply() -> void:
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if vsync else DisplayServer.VSYNC_DISABLED)
 	Engine.max_fps = fps_limit
 	counter.visible = show_fps
+	for visual in get_tree().get_nodes_in_group("graphics_detail"):
+		configure_detail(visual)
 	for light in get_tree().get_nodes_in_group("graphics_sun"):
 		configure_sun(light)
 	for world in get_tree().get_nodes_in_group("graphics_environment"):
 		configure_environment(world.environment)
+
+func configure_detail(visual: GeometryInstance3D) -> void:
+	var base := float(visual.get_meta(&"base_range"))
+	visual.visibility_range_end = base * float([.72, 1., 1.28][draw_distance])
 
 func configure_environment(env: Environment) -> void:
 	env.ssr_enabled = shadows == 2
@@ -62,8 +74,8 @@ func configure_sun(light: DirectionalLight3D) -> void:
 
 func save() -> void:
 	var cfg := ConfigFile.new()
-	for key in {"scale":scale_3d,"upscale":upscale,"shadows":shadows,"foliage":foliage,"vsync":vsync,"fps_limit":fps_limit,"show_fps":show_fps}:
-		var values := {"scale":scale_3d,"upscale":upscale,"shadows":shadows,"foliage":foliage,"vsync":vsync,"fps_limit":fps_limit,"show_fps":show_fps}
+	for key in {"scale":scale_3d,"upscale":upscale,"shadows":shadows,"draw_distance":draw_distance,"foliage":foliage,"vsync":vsync,"fps_limit":fps_limit,"show_fps":show_fps}:
+		var values := {"scale":scale_3d,"upscale":upscale,"shadows":shadows,"draw_distance":draw_distance,"foliage":foliage,"vsync":vsync,"fps_limit":fps_limit,"show_fps":show_fps}
 		cfg.set_value("graphics",key,values[key])
 	cfg.save(FILE)
 	apply()

@@ -14,7 +14,7 @@ const GRID_STEP := 2
 const MOUNTAIN_START := 1024
 const ALPINE_STEP := 1
 const CHUNK_RADIUS := 1
-const HORIZON_RADIUS := 6
+var _horizon_radius := 6
 const ISLAND_RADIUS := 2000.0
 const SEA_LEVEL := -16.
 const BEACH_MARGIN := 2.5
@@ -101,7 +101,7 @@ func _ready() -> void:
 	_terrain_material.set_shader_parameter("road_edge",LANE_EDGE)
 	var woodland := Woodland.new()
 	_load_bank_rocks()
-	for kind in BIG_TREES + BUSHES + ["flowers","wheat","crop","cactus","reeds","sedge","rushes","lily","aquatic","bankstone"]:
+	for kind in BIG_TREES + BUSHES + ["birch","flowers","wheat","crop","cactus","reeds","sedge","rushes","lily","aquatic","bankstone"]:
 		if not _plants.has(kind):
 			_plants[kind] = woodland.build(kind)
 
@@ -164,6 +164,10 @@ func update_chunks(position_in_world: Vector3) -> void:
 
 func _update_stream(position_in_world: Vector3) -> void:
 	var center := Vector2i(floori(position_in_world.x / CHUNK_SIZE), floori(position_in_world.z / CHUNK_SIZE))
+	var radius_changed := _horizon_radius != Graphics.horizon_radius()
+	_horizon_radius = Graphics.horizon_radius()
+	if radius_changed and center == _center:
+		_update_horizon(center)
 	if center != _center:
 		# Spawn and teleports need the ground and collisions immediately.
 		var immediate := _chunks.is_empty() or not _chunks.has(center)
@@ -230,7 +234,7 @@ func _stream_tile(coord: Vector2i, distant: bool) -> void:
 		var tile := await _build_horizon(coord)
 		_pending_horizon.erase(coord)
 		var offset := (coord - _center).abs()
-		if maxi(offset.x, offset.y) <= HORIZON_RADIUS and not _chunks.has(coord):
+		if maxi(offset.x, offset.y) <= _horizon_radius and not _chunks.has(coord):
 			_clear_fallback(coord)
 			_horizon[coord] = tile
 			add_child(tile)
@@ -335,7 +339,7 @@ func _prioritize_horizon() -> void:
 func _update_horizon(center: Vector2i) -> void:
 	_pending_horizon.clear()
 	_view_priority = Vector2.ZERO
-	var radius := HORIZON_RADIUS
+	var radius := _horizon_radius
 	for coord in _fallback.keys():
 		var delta: Vector2i = (coord - center).abs()
 		if maxi(delta.x,delta.y) > radius:
@@ -1043,6 +1047,23 @@ func _push_xform(dict: Dictionary, key: String, xform: Transform3D) -> void:
 	dict[key] = arr
 
 
+# Keep the obstacle RNG sequence intact. Only the visual species changes.
+func _forest_species(p: Vector2, alpine: float, fallback: String) -> String:
+	var patch := _color_noise.get_noise_2d(p.x*.19, p.y*.19)
+	var roll := float(posmod(hash(p), 10000)) / 10000.
+	var spruce := smoothstep(.16, .86, alpine + .13*patch)
+	var pine := 1. - smoothstep(85., 255., inland(p) + patch*48.)
+	var grove := maxf(1. - smoothstep(25., 105., water_distance(p)), smoothstep(.10,.52,patch))
+	if roll < spruce*.96:
+		return "spruce"
+	roll = (roll - spruce*.96) / (1. - spruce*.96)
+	if roll < pine*.92:
+		return "fir" # Tall open-trunk pine set.
+	roll = (roll - pine*.92) / (1. - pine*.92)
+	if roll < grove*.90:
+		return "birch"
+	return fallback
+
 func _scatter(chunk: Node3D, origin: Vector2, coord: Vector2i, ramp: Ramp, grid: GroundGrid) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(coord)
@@ -1095,7 +1116,7 @@ func _scatter(chunk: Node3D, origin: Vector2, coord: Vector2i, ramp: Ramp, grid:
 					continue
 				if alpine > .5:
 					var conifer := "fir" if rng.randf() < .5 else "spruce"
-					_push_xform(trees,conifer,Transform3D(yaw,pos))
+					_push_xform(trees,_forest_species(world,alpine,conifer),Transform3D(yaw,pos))
 					_add_tree_collider(chunk,pos,1.)
 					continue
 			if trail < 0.23:
@@ -1106,7 +1127,7 @@ func _scatter(chunk: Node3D, origin: Vector2, coord: Vector2i, ramp: Ramp, grid:
 			else:
 				var tree: String = BIG_TREES[rng.randi_range(0, BIG_TREES.size() - 1)]
 				var tree_scale := rng.randf_range(0.7, 1.3)
-				_push_xform(trees, tree, Transform3D(yaw.scaled(Vector3.ONE * tree_scale), pos))
+				_push_xform(trees, _forest_species(world,alpine,tree), Transform3D(yaw.scaled(Vector3.ONE * tree_scale), pos))
 				_add_tree_collider(chunk, pos, tree_scale)
 
 	# Rocks, fallen logs and mushrooms, randomly and sparsely placed.
@@ -1186,20 +1207,11 @@ func _scatter(chunk: Node3D, origin: Vector2, coord: Vector2i, ramp: Ramp, grid:
 
 	var undergrowth: Array[Transform3D] = []
 	var canopy := PackedVector2Array()
-	var batches := {}
+	var first_tree := chunk.get_child_count()
 	for species in trees:
 		for pose: Transform3D in trees[species]:
 			canopy.append(origin + Vector2(pose.origin.x, pose.origin.z))
-		# Fir/spruce and oak/maple share variant sets in the detailed biome.
-		var group: String = species
-		if pilot and not _pilot_assets.meshes.get(species, []).is_empty():
-			group = "fir" if species in ["fir","spruce"] else "oak"
-		if not batches.has(group):
-			batches[group] = []
-		batches[group].append_array(trees[species])
-	var first_tree := chunk.get_child_count()
-	for species in batches:
-		_add_pilot_plants(chunk, species, batches[species], pilot)
+		_add_pilot_plants(chunk, species, trees[species], pilot)
 	var tree_batches := []
 	for i in range(first_tree, chunk.get_child_count()):
 		tree_batches.append(chunk.get_child(i))
@@ -1330,7 +1342,9 @@ func _add_instances(chunk: Node3D, mesh: Mesh, transforms: Array, cast_shadow: b
 	visual.multimesh = instances
 	visual.extra_cull_margin = .5
 	if detail_range > 0.:
-		visual.visibility_range_end = detail_range
+		visual.set_meta(&"base_range", detail_range)
+		visual.add_to_group("graphics_detail")
+		Graphics.configure_detail(visual)
 		visual.visibility_range_end_margin = 8.
 		visual.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 	if not cast_shadow:
@@ -1791,6 +1805,8 @@ func _grass_habitat(p: Vector2, trail := -1.) -> Vector2:
 	var height := smoothstep(-.15,.38,habitat)
 	var edge := smoothstep(.135,.23,trail if trail >= 0. else _trail_distance(p.x,p.y))
 	var sand := sand_weight(p)
+	var grove := maxf(1. - smoothstep(25.,105.,water_distance(p)), smoothstep(.10,.52,_color_noise.get_noise_2d(p.x*.19,p.y*.19)))
+	height = lerpf(height,.95,grove*(1.-mountain_weight(p))*smoothstep(85.,255.,inland(p)))
 	return Vector2(lerpf(.035,1.,cover)*lerpf(.42,1.,edge)*(1.-sand*.8),lerpf(.30,2.1,height)*lerpf(.55,1.,edge))
 
 func _grass_sample(p: Vector2) -> float:

@@ -121,6 +121,11 @@ void fragment() {
 	field = mix(field, mix(vec3(.055,.20,.018),vec3(.16,.34,.035),patch)*(.82+.26*micro),meadow_mask*.8);
 	trail = mix(trail,trail*(.76+.30*patch+.20*micro)*(1.-stone*fade*.23),pilot);
 	float edge = path + .011 * (hash(floor(world.xz * 3.)) - .5) + pilot*.045*(noise2(world.xz*1.8)-.5);
+	// Sandy pine litter along the outer shore and shaded alpine understory.
+	float forest = (1.-sand)*(1.-farmland)*smoothstep(3.,10.,UV2.y);
+	float pine_shore = (1.-smoothstep(85.,255.,UV2.x))*smoothstep(20.,42.,UV2.x);
+	field = mix(field,vec3(.58,.46,.26)*(.82+.22*bank_patch),pine_shore*forest*(1.-alpine)*.64);
+	field *= mix(vec3(1.),vec3(.54,.65,.59),forest*alpine*(1.-smoothstep(43.,75.,world.y)));
 	ALBEDO = mix(trail * vec3(.87,.81,.82), field * vec3(.77,.78,.88), max(smoothstep(.117,.143,edge), 1.-smoothstep(8.,11.,UV2.x)));
 	vec2 axes = abs(COLOR.rg - vec2(.5)) * 20.;
 	float vertical = max(axes.x, COLOR.b * 10.);

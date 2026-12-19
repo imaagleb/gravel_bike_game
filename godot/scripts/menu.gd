@@ -473,26 +473,29 @@ func _build_graphics() -> void:
 	for i in scales.size():
 		if absf(scales[i]-Graphics.scale_3d)<absf(scales[nearest]-Graphics.scale_3d):
 			nearest = i
-	_graphics_option("Масштаб 3D",["50%","67%","75%","85%","100%"],nearest,96,func(i):
+	_graphics_option("Масштаб 3D",["50%","67%","75%","85%","100%"],nearest,76,func(i):
 		Graphics.scale_3d=scales[i]
 		Graphics.save())
-	_graphics_option("Апскейлинг",["Билинейный","FSR 1.0"],Graphics.upscale,146,func(i):
+	_graphics_option("Апскейлинг",["Билинейный","FSR 1.0"],Graphics.upscale,124,func(i):
 		Graphics.upscale=i
 		Graphics.save())
-	_graphics_option("Тени",["Выкл.","Средние","Высокие"],Graphics.shadows,196,func(i):
+	_graphics_option("Тени",["Выкл.","Средние","Высокие"],Graphics.shadows,172,func(i):
 		Graphics.shadows=i
 		Graphics.save())
-	_graphics_option("Растительность (новый заезд)",["Низкая","Средняя","Высокая"],Graphics.foliage,246,func(i):
+	_graphics_option("Растительность (новый заезд)",["Низкая","Средняя","Высокая"],Graphics.foliage,220,func(i):
 		Graphics.foliage=i
 		Graphics.save())
-	_graphics_option("VSync",["Выкл.","Вкл."],int(Graphics.vsync),296,func(i):
+	_graphics_option("Дальность прорисовки",["Низкая","Средняя","Высокая"],Graphics.draw_distance,268,func(i):
+		Graphics.draw_distance = i
+		Graphics.save())
+	_graphics_option("VSync",["Выкл.","Вкл."],int(Graphics.vsync),316,func(i):
 		Graphics.vsync=bool(i)
 		Graphics.save())
 	var limits := [30,60,90,120,0]
-	_graphics_option("Лимит FPS",["30","60","90","120","Без лимита"],maxi(0,limits.find(Graphics.fps_limit)),346,func(i):
+	_graphics_option("Лимит FPS",["30","60","90","120","Без лимита"],maxi(0,limits.find(Graphics.fps_limit)),364,func(i):
 		Graphics.fps_limit=limits[i]
 		Graphics.save())
-	_graphics_option("Счётчик FPS",["Выкл.","Вкл."],int(Graphics.show_fps),396,func(i):
+	_graphics_option("Счётчик FPS",["Выкл.","Вкл."],int(Graphics.show_fps),412,func(i):
 		Graphics.show_fps=bool(i)
 		Graphics.save())
 	_button(_graphics_panel,"Готово",Rect2(24,466,532,48),_toggle_graphics,true)

@@ -587,6 +587,9 @@ func _setup_pause_settings() -> void:
 	_pause_option(graphics,"Растительность (новый заезд)",["Низкая","Средняя","Высокая"],Graphics.foliage,func(i):
 		Graphics.foliage = i
 		Graphics.save())
+	_pause_option(graphics,"Дальность прорисовки",["Низкая","Средняя","Высокая"],Graphics.draw_distance,func(i):
+		Graphics.draw_distance = i
+		Graphics.save())
 	_pause_option(graphics,"VSync",["Выкл.","Вкл."],int(Graphics.vsync),func(i):
 		Graphics.vsync = bool(i)
 		Graphics.save())

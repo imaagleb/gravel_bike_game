@@ -21,6 +21,14 @@ func prepare() -> void:
 	for kind in ["oak","maple"]:
 		meshes[kind] = broad
 	meshes["birch"] = broad
+	# Grove meshes have two surfaces on one node to retain imported LODs.
+	for kind in ["birch", "spruce", "fir"]:
+		var prefix: String = {"birch":"Birch", "spruce":"Spruce", "fir":"Pine"}[kind]
+		var grove: Array = []
+		for i in range(1,6):
+			_load_variant(grove, "%s_%d" % [prefix,i], (7.5 if kind == "birch" else 9.) + .65*i, "res://models/trees/Grove/")
+		if not grove.is_empty():
+			meshes[kind] = grove
 	var shrubs: Array = []
 	_load_variant(shrubs,"Bush_Common",1.25)
 	_load_variant(shrubs,"Bush_Common_Flowers",1.25)
@@ -37,8 +45,8 @@ func prepare() -> void:
 	if pine.is_empty() or broad.is_empty():
 		push_warning("Nature MegaKit missing: run install_nature.py and import in Godot. Using classic vegetation.")
 
-func _load_variant(list: Array, name: String, height: float) -> void:
-	var path := NATURE + name + ".gltf"
+func _load_variant(list: Array, name: String, height: float, folder := NATURE) -> void:
+	var path := folder + name + ".gltf"
 	if not ResourceLoader.exists(path):
 		return
 	var scene := load(path) as PackedScene
