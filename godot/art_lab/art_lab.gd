@@ -317,7 +317,7 @@ func _custom_grove() -> bool:
 					tree.position.y -= 0.22 * length
 					_add_birch_debris(tree,debris[kind])
 					continue
-			if age > 0.72 and debris.has("Rooted") and gen.randf() < 0.55:
+			if not (v4.size() == 3 and variant == 0) and age > 0.72 and debris.has("Rooted") and gen.randf() < 0.55:
 				var roots := Node3D.new()
 				tree.add_child(roots)
 				roots.scale = Vector3(0.68,0.40,0.68)
@@ -331,6 +331,8 @@ func _custom_grove() -> bool:
 			var density: int = 0 if density_roll < 0.15 else (1 if density_roll < 0.50 else 2)
 			for lod in range(3):
 				var use_v4 := v4.size() == 3 and variant == 0
+				if use_v4:
+					tree.name = "GL_Linden_%d" % positions.size()
 				var model := (v4[lod] if use_v4 else assets[variant*3+lod]).instantiate() as Node3D
 				tree.add_child(model)
 				_tree_lod(model,lod)
@@ -339,6 +341,7 @@ func _custom_grove() -> bool:
 					_fill_birch_crown(model, density, lod, shape_cache)
 				else:
 					_v4_cutout(model)
+					_linden_bark(model,shape_cache)
 				_tint_birch(model,tint,shape_cache)
 	print("Art Lab custom birches: ",positions.size())
 	return true
@@ -537,3 +540,35 @@ func _birch_stump(parent: Node3D, radius: float, h: float, broken: bool) -> void
 	end.mesh = cap.commit()
 	end.material_override = wood
 	parent.add_child(end)
+
+# Reuse the dense canopy pilot as a separate broadleaf species.
+func _linden_bark(node: Node, cache: Dictionary) -> void:
+	if node is MeshInstance3D:
+		var inst := node as MeshInstance3D
+		if inst.mesh != null:
+			for i in range(inst.mesh.get_surface_count()):
+				var original := inst.get_active_material(i)
+				var hint := String(inst.name).to_lower()
+				if original != null:
+					hint += " " + original.resource_name.to_lower()
+				if "foliage" in hint or "leaf" in hint or "leaves" in hint:
+					continue
+				if not cache.has("linden_bark"):
+					var shader := Shader.new()
+					shader.code = """shader_type spatial;
+varying vec3 p;
+void vertex(){p=VERTEX;}
+void fragment(){
+float a=atan(p.z,p.x);
+float warp=sin(p.y*3.1+a*5.0)*.35+sin(p.y*11.0+a*9.0)*.12;
+float grooves=pow(0.5+0.5*sin(a*23.0+warp),12.0);
+float grain=0.5+0.5*sin(a*71.0+sin(p.y*17.0)*.6);
+ALBEDO=mix(vec3(.32,.28,.21),vec3(.14,.12,.09),grooves*.8)+grain*.045;
+ROUGHNESS=.96;
+}"""
+					var bark := ShaderMaterial.new()
+					bark.shader = shader
+					cache["linden_bark"] = bark
+				inst.set_surface_override_material(i,cache["linden_bark"] as Material)
+	for child in node.get_children():
+		_linden_bark(child,cache)
