@@ -20,23 +20,28 @@ func _ready() -> void:
 	env.background_mode = Environment.BG_SKY
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	env.ambient_light_energy = 0.45
-	env.fog_enabled = true
+	env.fog_enabled = false
 	env.fog_light_color = Color("#a8c9e6")
 	env.fog_density = 0.004
-	env.tonemap_mode = Environment.TONE_MAPPER_ACES
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color("#a5b8d2")
+	env.ambient_light_energy = 0.35
 	var world := WorldEnvironment.new()
 	world.environment = env
 	add_child(world)
 	var sun := DirectionalLight3D.new()
 	add_child(sun)
 	sun.rotation_degrees = Vector3(-48,-38,0)
-	sun.light_energy = 1.0
+	sun.light_energy = 1.15
+	sun.light_color = Color("#fff1d8")
 	sun.shadow_enabled = true
 	sun.directional_shadow_max_distance = 100
 	var grass := ShaderMaterial.new()
-	grass.shader = preload("res://visual_benchmark/alpine_grass.gdshader")
+	grass.shader = preload("res://art_lab/ground.gdshader")
 	var gravel := ShaderMaterial.new()
-	gravel.shader = preload("res://visual_benchmark/gravel.gdshader")
+	gravel.shader = preload("res://art_lab/ground.gdshader")
+	gravel.set_shader_parameter("road",true)
 	for band in range(3):
 		var st := SurfaceTool.new()
 		st.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -65,7 +70,7 @@ func _ready() -> void:
 	add_child(layer)
 	hud = Label.new()
 	layer.add_child(hud)
-	hud.position = Vector2(24,24)
+	hud.position = Vector2(24,64)
 	hud.add_theme_font_size_override("font_size",20)
 	camera = Camera3D.new()
 	add_child(camera)
@@ -116,20 +121,20 @@ func build_vegetation() -> void:
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for angle in [0.0, 1.05, 2.1]:
 		var b := Basis(Vector3.UP,angle)
-		for v in [Vector3(-0.035,0,0),Vector3(0.035,0,0),Vector3(0.045,0.32,0)]:
+		for v in [Vector3(-0.035,0,0),Vector3(0.035,0,0),Vector3(0.045,0.23,0)]:
 			surface.add_vertex(b*v)
 	surface.generate_normals()
 	var blade := surface.commit()
-	var grass_mat := material(Color("#95c953"))
+	var grass_mat := material(Color("#638d35"))
 	grass_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.use_colors = true
 	mm.mesh = blade
-	mm.instance_count = 42000
+	mm.instance_count = 100000
 	for i in range(mm.instance_count):
 		var z := rng.randf_range(1,249)
-		var x := center(z) + rng.randf_range(3.0,17.0) * (-1.0 if i%2 == 0 else 1.0)
+		var x := center(z) + rng.randf_range(2.7,12.0) * (-1.0 if i%2 == 0 else 1.0)
 		var scale_factor := rng.randf_range(0.55,1.35)
 		mm.set_instance_transform(i,Transform3D(Basis(Vector3.UP,rng.randf_range(0,TAU)).scaled(Vector3.ONE*scale_factor),Vector3(x,height_at(x,z)+0.0,z)))
 		mm.set_instance_color(i,Color.WHITE.lerp(Color("#779b50"),rng.randf()))
