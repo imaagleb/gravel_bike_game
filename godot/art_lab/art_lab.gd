@@ -19,7 +19,10 @@ func _ready() -> void:
 	env.sky = sky
 	env.background_mode = Environment.BG_SKY
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_energy = 0.65
+	env.ambient_light_energy = 0.45
+	env.fog_enabled = true
+	env.fog_light_color = Color("#a8c9e6")
+	env.fog_density = 0.004
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
 	var world := WorldEnvironment.new()
 	world.environment = env
@@ -27,10 +30,11 @@ func _ready() -> void:
 	var sun := DirectionalLight3D.new()
 	add_child(sun)
 	sun.rotation_degrees = Vector3(-48,-38,0)
-	sun.light_energy = 1.3
+	sun.light_energy = 1.0
 	sun.shadow_enabled = true
 	sun.directional_shadow_max_distance = 100
-	var grass := material(Color("#83b54a"))
+	var grass := ShaderMaterial.new()
+	grass.shader = preload("res://visual_benchmark/alpine_grass.gdshader")
 	var gravel := ShaderMaterial.new()
 	gravel.shader = preload("res://visual_benchmark/gravel.gdshader")
 	for band in range(3):
@@ -53,8 +57,8 @@ func _ready() -> void:
 		ground.create_trimesh_collision()
 	var river := PlaneMesh.new()
 	river.size = Vector2(90,250)
-	var water := material(Color("#145d98"))
-	water.roughness = 0.12
+	var water := ShaderMaterial.new()
+	water.shader = preload("res://visual_benchmark/alpine_ocean.gdshader")
 	mesh_at(river,Vector3(85,0,125),water)
 	build_vegetation()
 	var layer := CanvasLayer.new()
@@ -108,43 +112,48 @@ func _physics_process(delta: float) -> void:
 	hud.text = "ART LAB 001 / PROTOTYPE\n%02d KM/H  |  C CAMERA  R RESET  ESC MENU" % roundi(bike.speed*3.6)
 
 func build_vegetation() -> void:
-	var blade := QuadMesh.new()
-	blade.size = Vector2(0.13,0.42)
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for angle in [0.0, 1.05, 2.1]:
+		var b := Basis(Vector3.UP,angle)
+		for v in [Vector3(-0.035,0,0),Vector3(0.035,0,0),Vector3(0.045,0.32,0)]:
+			surface.add_vertex(b*v)
+	surface.generate_normals()
+	var blade := surface.commit()
 	var grass_mat := material(Color("#95c953"))
 	grass_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.use_colors = true
 	mm.mesh = blade
-	mm.instance_count = 18000
+	mm.instance_count = 42000
 	for i in range(mm.instance_count):
 		var z := rng.randf_range(1,249)
 		var x := center(z) + rng.randf_range(3.0,17.0) * (-1.0 if i%2 == 0 else 1.0)
 		var scale_factor := rng.randf_range(0.55,1.35)
-		mm.set_instance_transform(i,Transform3D(Basis(Vector3.UP,rng.randf_range(0,TAU)).scaled(Vector3.ONE*scale_factor),Vector3(x,height_at(x,z)+0.21*scale_factor,z)))
+		mm.set_instance_transform(i,Transform3D(Basis(Vector3.UP,rng.randf_range(0,TAU)).scaled(Vector3.ONE*scale_factor),Vector3(x,height_at(x,z)+0.0,z)))
 		mm.set_instance_color(i,Color.WHITE.lerp(Color("#779b50"),rng.randf()))
 	var patch := MultiMeshInstance3D.new()
 	patch.multimesh = mm
 	patch.material_override = grass_mat
 	patch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(patch)
-	var bark := material(Color("#dedbd0"))
-	var foliage := material(Color("#75a847"))
-	for i in range(55):
-		var z := clampf(65.0+rng.randfn(0,19) if i<30 else 185.0+rng.randfn(0,18),8,242)
-		var x := center(z)-rng.randf_range(18,45)
-		var y := height_at(x,z)
-		var h := rng.randf_range(4.5,8.5)
-		var trunk := CylinderMesh.new()
-		trunk.height = h
-		trunk.top_radius = 0.06
-		trunk.bottom_radius = 0.15
-		mesh_at(trunk,Vector3(x,y+h*0.5,z),bark)
-		for j in range(5):
-			var crown := SphereMesh.new()
-			crown.radius = rng.randf_range(0.9,1.6)
-			crown.height = crown.radius*2.6
-			crown.radial_segments = 12
-			crown.rings = 8
-			var offset := Vector3(rng.randf_range(-1,1),h*0.65+j*0.42,rng.randf_range(-1,1))
-			mesh_at(crown,Vector3(x,y,z)+offset,foliage)
+	var species := ["Birch","Pine"]
+	for kind in species:
+		var variants: Array[PackedScene] = []
+		for i in range(1,6):
+			var path := "res://models/trees/Grove/%s_%d.gltf" % [kind,i]
+			if ResourceLoader.exists(path):
+				var asset := load(path) as PackedScene
+				if asset != null:
+					variants.append(asset)
+		if variants.is_empty():
+			continue
+		for i in range(42):
+			var z := clampf((65.0 if kind == "Birch" else 185.0)+rng.randfn(0,22),8,242)
+			var x := center(z)-rng.randf_range(18,55)
+			var tree_node := variants[i%variants.size()].instantiate() as Node3D
+			add_child(tree_node)
+			tree_node.position = Vector3(x,height_at(x,z),z)
+			tree_node.rotation.y = rng.randf_range(0,TAU)
+			tree_node.scale = Vector3.ONE*rng.randf_range(0.75,1.25)
