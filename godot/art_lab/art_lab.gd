@@ -229,10 +229,10 @@ func _custom_grove() -> bool:
 	var gen := RandomNumberGenerator.new()
 	gen.seed = 190105
 	var positions: Array[Vector3] = []
-	for group in [Vector2(-13,32),Vector2(-29,78),Vector2(-20,130),Vector2(-39,190),Vector2(-17,224)]:
+	for group: Vector2 in [Vector2(-13,32),Vector2(-29,78),Vector2(-20,130),Vector2(-39,190),Vector2(-17,224)]:
 		for attempt in range(28):
 			var z := clampf(group.y + gen.randfn(0,12),5,245)
-			var x := center(z) + group.x + gen.randfn(0,8)
+			var x: float = center(z) + group.x + gen.randfn(0,8)
 			if absf(x-center(z)) < 5.5 or x > 28 or x < -105:
 				continue
 			var pos := Vector3(x,height_at(x,z),z)
